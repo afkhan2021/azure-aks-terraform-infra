@@ -40,6 +40,8 @@ env:
   ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
   ARM_USE_OIDC: "true"
   ARM_USE_CLI: "false"
+  # Strip any accidental newlines from secrets before passing to Terraform
+  TF_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
 jobs:
   terraform:
@@ -68,16 +70,25 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       # -------------------------------------------------------
-      # 3. Setup Terraform
+      # 3. Sanitize secrets — strip trailing newlines that break URLs
+      # -------------------------------------------------------
+      - name: Sanitize Secrets
+        run: |
+          echo "ARM_CLIENT_ID=$(echo '${{ secrets.AZURE_CLIENT_ID }}' | tr -d '[:space:]')" >> $GITHUB_ENV
+          echo "ARM_TENANT_ID=$(echo '${{ secrets.AZURE_TENANT_ID }}' | tr -d '[:space:]')" >> $GITHUB_ENV
+          echo "ARM_SUBSCRIPTION_ID=$(echo '${{ secrets.AZURE_SUBSCRIPTION_ID }}' | tr -d '[:space:]')" >> $GITHUB_ENV
+
+      # -------------------------------------------------------
+      # 4. Setup Terraform
       # -------------------------------------------------------
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ inputs.tf_version }}
-          terraform_wrapper: false  # disabled — wrapper swallows stderr making errors invisible
+          terraform_wrapper: false
 
       # -------------------------------------------------------
-      # 4. Init
+      # 5. Init
       # -------------------------------------------------------
       - name: Terraform Init
         id: init
@@ -105,12 +116,14 @@ jobs:
         id: plan
         if: inputs.action != 'destroy'
         run: |
+          SUBSCRIPTION_ID=$(echo "${{ secrets.AZURE_SUBSCRIPTION_ID }}" | tr -d '[:space:]')
+          POSTGRES_PASSWORD=$(echo "${{ secrets.TF_VAR_POSTGRES_PASSWORD }}" | tr -d '\n\r')
           terraform plan \
             -no-color \
             -input=false \
             -out=tfplan \
-            -var="subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}" \
-            -var="postgres_password=${{ secrets.TF_VAR_POSTGRES_PASSWORD }}"
+            -var="subscription_id=${SUBSCRIPTION_ID}" \
+            -var="postgres_password=${POSTGRES_PASSWORD}"
         continue-on-error: false
 
       # -------------------------------------------------------
@@ -231,8 +244,10 @@ jobs:
       - name: Terraform Destroy
         if: inputs.action == 'destroy'
         run: |
+          SUBSCRIPTION_ID=$(echo "${{ secrets.AZURE_SUBSCRIPTION_ID }}" | tr -d '[:space:]')
+          POSTGRES_PASSWORD=$(echo "${{ secrets.TF_VAR_POSTGRES_PASSWORD }}" | tr -d '\n\r')
           terraform destroy \
             -auto-approve \
             -input=false \
-            -var="subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}" \
-            -var="postgres_password=${{ secrets.TF_VAR_POSTGRES_PASSWORD }}"
+            -var="subscription_id=${SUBSCRIPTION_ID}" \
+            -var="postgres_password=${POSTGRES_PASSWORD}"
