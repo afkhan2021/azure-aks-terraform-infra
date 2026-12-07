@@ -37,9 +37,9 @@ provider "azurerm" {
       roll_instances_when_required = true
     }
   }
-  # Locally: authenticates via `az login`
-  # In CI/CD: authenticates via OIDC using ARM_* env vars set in the workflow
-  use_cli         = true
+  # Auth is controlled entirely by environment variables:
+  # Locally:  az login sets the token automatically
+  # CI/CD:    ARM_USE_OIDC=true + ARM_USE_CLI=false set in the workflow
   subscription_id = var.subscription_id
 }
 
