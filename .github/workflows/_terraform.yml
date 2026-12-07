@@ -74,7 +74,7 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ inputs.tf_version }}
-          terraform_wrapper: true
+          terraform_wrapper: false  # disabled — wrapper swallows stderr making errors invisible
 
       # -------------------------------------------------------
       # 4. Init
@@ -130,11 +130,13 @@ jobs:
       - name: Write Plan Summary
         if: inputs.action != 'destroy' && always()
         run: |
-          echo "## Terraform Plan — ${{ inputs.environment }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          terraform show -no-color tfplan 2>/dev/null || echo "No plan available"
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## Terraform Plan — ${{ inputs.environment }}"
+            echo ""
+            echo '```'
+            terraform show -no-color tfplan 2>&1 || echo "No plan file available"
+            echo '```'
+          } >> $GITHUB_STEP_SUMMARY
 
       # -------------------------------------------------------
       # 10. Post plan to PR comment
