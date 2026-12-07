@@ -8,68 +8,86 @@ A production-ready setup for deploying a 3-tier application to Azure Kubernetes 
 
 ## Architecture
 
-> 📐 Full diagram: [`docs/aks-gitops-architecture.drawio`](docs/aks-gitops-architecture.drawio)
+> 📐 Interactive diagram: [`docs/aks-gitops-architecture.drawio`](docs/aks-gitops-architecture.drawio)
 > Open at [app.diagrams.net](https://app.diagrams.net) → File → Open from → Device
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        GitHub                                        │
-│                                                                      │
-│   ┌──────────────┐    push/PR    ┌────────────────────────────────┐  │
-│   │  Developer   │ ────────────► │   GitHub Actions (CI/CD)       │  │
-│   │  (Arif)      │               │                                │  │
-│   └──────────────┘               │  terraform init                │  │
-│                                  │  terraform plan  (on PR)       │  │
-│                                  │  terraform apply (on merge)    │  │
-│                                  └──────────────┬─────────────────┘  │
-└─────────────────────────────────────────────────│────────────────────┘
-                                                  │ OIDC (no secrets)
-                                                  ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                        Azure                                         │
-│                                                                      │
-│   ┌─────────────────────────────────────────────────────────────┐   │
-│   │  Managed Identity: terraform-aks-gitops-identity            │   │
-│   │  Roles: Contributor + Storage Blob Data Contributor         │   │
-│   └──────────────────────────┬──────────────────────────────────┘   │
-│                               │ provisions                           │
-│              ┌────────────────┼────────────────┐                    │
-│              ▼                ▼                ▼                    │
-│   ┌──────────────┐  ┌──────────────┐  ┌────────────────────────┐   │
-│   │  Storage     │  │  Resource    │  │  AKS Cluster           │   │
-│   │  Account     │  │  Group       │  │  (northcentralus)      │   │
-│   │  tfstate     │  │  aks-gitops  │  │                        │   │
-│   │  (tfstate    │  │  -rg-dev     │  │  ┌──────────────────┐  │   │
-│   │  aksgitops)  │  └──────────────┘  │  │  ArgoCD          │  │   │
-│   └──────────────┘                    │  │  (argocd ns)     │  │   │
-│                                       │  └────────┬─────────┘  │   │
-│   ┌──────────────┐                    │           │ syncs      │   │
-│   │  Key Vault   │◄───────────────────│           ▼            │   │
-│   │  (kv-dev-*)  │  secrets           │  ┌──────────────────┐  │   │
-│   └──────────────┘                    │  │  3-Tier App      │  │   │
-│                                       │  │  (3tirewebapp    │  │   │
-│                                       │  │   -dev ns)       │  │   │
-│                                       │  │                  │  │   │
-│                                       │  │  ┌────────────┐  │  │   │
-│                                       │  │  │  Frontend  │  │  │   │
-│                                       │  │  │  (React)   │  │  │   │
-│                                       │  │  ├────────────┤  │  │   │
-│                                       │  │  │  Backend   │  │  │   │
-│                                       │  │  │  (Node.js) │  │  │   │
-│                                       │  │  ├────────────┤  │  │   │
-│                                       │  │  │  Postgres  │  │  │   │
-│                                       │  │  │  :5432     │  │  │   │
-│                                       │  │  └────────────┘  │  │   │
-│                                       │  └──────────────────┘  │   │
-│                                       └────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────────┘
-                                        ▲
-                                        │ watches & syncs
-                                        │
-┌───────────────────────────────────────┴────────────────────────────┐
-│  GitHub Repo: afkhan2021/azure-aks-terraform-infra                  │
-│  manifest-files/3tire-configs/  ◄── ArgoCD source of truth          │
-└─────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│                                   GitHub                                          │
+│                                                                                   │
+│   ┌─────────────┐   push / PR    ┌──────────────────────────────────────────┐    │
+│   │  Developer  │ ─────────────► │  GitHub Actions                          │    │
+│   │   (Arif)    │                │                                          │    │
+│   │             │                │  dev.yml   ──► dev/**  paths             │    │
+│   │  manifest   │                │  test.yml  ──► test/** paths             │    │
+│   │  changes    │──────────────► │  prod.yml  ──► prod/** paths             │    │
+│   └─────────────┘   GitOps sync  │                                          │    │
+│                                  │  All call _terraform.yml (shared logic)  │    │
+│                                  │  ┌──────────────────────────────────┐    │    │
+│                                  │  │ Checkout → Init → Fmt → Validate │    │    │
+│                                  │  │ Plan → Artifact → PR Comment     │    │    │
+│                                  │  │ Apply (dev/test: auto on merge)  │    │    │
+│                                  │  │ Apply (prod:    manual only)     │    │    │
+│                                  │  │ Destroy        (manual only)     │    │    │
+│                                  │  └──────────────────────────────────┘    │    │
+│                                  │                                          │    │
+│                                  │  GitHub Environments                     │    │
+│                                  │  ┌────────┐ ┌────────┐ ┌─────────────┐  │    │
+│                                  │  │  dev   │ │  test  │ │    prod     │  │    │
+│                                  │  │ (auto) │ │ (auto) │ │ (approval) │  │    │
+│                                  │  └────────┘ └────────┘ └─────────────┘  │    │
+│                                  └─────────────────────┬────────────────────┘    │
+│                                                        │                         │
+│   ┌────────────────────────────────────────────────────┤                         │
+│   │  OIDC Federated Credentials (no stored secrets)    │                         │
+│   │  github-main      → ref:refs/heads/main            │                         │
+│   │  github-pr        → pull_request                   │                         │
+│   │  github-env-dev   → environment:dev                │                         │
+│   │  github-env-test  → environment:test               │                         │
+│   │  github-env-prod  → environment:prod               │                         │
+│   └────────────────────────────────────────────────────┘                         │
+└───────────────────────────────────────────┬──────────────────────────────────────┘
+                                            │ OIDC token
+                                            ▼
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│                                   Azure                                           │
+│                                                                                   │
+│   ┌───────────────────────────────────────────────────────────────────────────┐  │
+│   │  terraform-identity-rg                                                    │  │
+│   │  Managed Identity: terraform-aks-gitops-identity                          │  │
+│   │  ├── Contributor (subscription)                                           │  │
+│   │  └── Storage Blob Data Contributor (tfstateaksgitops)                     │  │
+│   └───────────────────────────────┬───────────────────────────────────────────┘  │
+│                                   │ terraform apply                               │
+│          ┌────────────────────────┼──────────────────────────┐                   │
+│          ▼                        ▼                          ▼                   │
+│  ┌───────────────────┐  ┌──────────────────┐   ┌────────────────────────────┐   │
+│  │    tfstate-rg     │  │  per-env RG       │   │  per-env RG                │   │
+│  │                   │  │  aks-gitops-rg-   │   │  aks-gitops-rg-            │   │
+│  │  tfstateaksgitops │  │  dev / test / prod│   │  dev / test / prod         │   │
+│  │  ├─ dev.tfstate   │  └────────┬──────────┘   │                            │   │
+│  │  ├─ test.tfstate  │           │ provisions    │  Key Vault (kv-<env>-*)   │   │
+│  │  └─ prod.tfstate  │           ▼               │  ├─ postgres-username     │   │
+│  └───────────────────┘  ┌──────────────────────┐ │  ├─ postgres-password     │   │
+│    state read/write ──► │  AKS Cluster         │ │  ├─ postgres-database     │   │
+│                         │  northcentralus       │ │  └─ postgres-conn-string  │   │
+│                         │                      │ └──────────────┬────────────┘   │
+│                         │  dev:  D2s_v3 1-5n   │                │ CSI driver     │
+│                         │  test: D4s_v3 2-8n   │                │ secret mount   │
+│                         │  prod: D8s_v3 3-10n  │                ▼                │
+│                         │                      │ ┌─────────────────────────────┐ │
+│                         │  ┌────────────────┐  │ │  namespace: 3tirewebapp-dev │ │
+│                         │  │ ns: argocd     │  │ │                             │ │
+│                         │  │ ArgoCD v6.0.1  │  │ │  Frontend  :3000  (x2)      │ │
+│                         │  │ LoadBalancer   │  │ │      ▼                      │ │
+│                         │  └───────┬────────┘  │ │  Backend   :8080  (x2)      │ │
+│                         └──────────│───────────┘ │      ▼                      │ │
+│                                    │             │  Postgres  :5432  (x1)      │ │
+└────────────────────────────────────│─────────────└──────────────────────────────┘─┘
+                                     │ git watch (automated sync)
+                                     │ prune: true, selfHeal: true
+                                     ▼
+                     manifest-files/3tire-configs/ (in this repo)
 ```
 
 ### Component Summary
@@ -92,7 +110,13 @@ A production-ready setup for deploying a 3-tier application to Azure Kubernetes 
 azure-aks-terraform-infra/
 ├── .github/
 │   └── workflows/
-│       └── terraform.yml          # CI/CD pipeline
+│       ├── _terraform.yml         # Shared reusable pipeline logic
+│       ├── dev.yml                # Dev trigger — auto-applies on merge
+│       ├── test.yml               # Test trigger — auto-applies on merge
+│       ├── prod.yml               # Prod trigger — plan only, manual apply
+│       └── terraform.yml          # Deprecated stub
+├── docs/
+│   └── aks-gitops-architecture.drawio  # Full architecture diagram
 ├── dev/                           # Development environment
 │   ├── main.tf                    # AKS cluster + Key Vault
 │   ├── provider.tf                # Azure, Kubernetes, Helm providers
