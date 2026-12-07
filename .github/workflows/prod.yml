@@ -27,6 +27,11 @@ concurrency:
   group: terraform-prod-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
 jobs:
   deploy:
     uses: ./.github/workflows/_terraform.yml
