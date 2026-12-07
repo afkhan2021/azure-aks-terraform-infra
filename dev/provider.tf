@@ -37,6 +37,8 @@ provider "azurerm" {
       roll_instances_when_required = true
     }
   }
+  # Locally: authenticates via `az login`
+  # In CI/CD: authenticates via OIDC using ARM_* env vars set in the workflow
   use_cli         = true
   subscription_id = var.subscription_id
 }
