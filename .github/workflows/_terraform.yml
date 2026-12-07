@@ -130,13 +130,11 @@ jobs:
       - name: Write Plan Summary
         if: inputs.action != 'destroy' && always()
         run: |
-          {
-            echo "## Terraform Plan — ${{ inputs.environment }}"
-            echo ""
-            echo '```'
-            terraform show -no-color tfplan 2>&1 || echo "No plan file available"
-            echo '```'
-          } >> $GITHUB_STEP_SUMMARY
+          echo "## Terraform Plan — ${{ inputs.environment }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          terraform show -no-color tfplan >> "$GITHUB_STEP_SUMMARY" 2>&1 || echo "No plan file available" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       # -------------------------------------------------------
       # 10. Post plan to PR comment
