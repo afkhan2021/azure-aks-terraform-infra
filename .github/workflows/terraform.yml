@@ -46,7 +46,7 @@ env:
 
 jobs:
   terraform:
-    name: Terraform (${{ github.event.inputs.action || (github.event_name == 'pull_request' && 'plan') || 'apply' }})
+    name: Terraform
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -146,12 +146,13 @@ jobs:
             const planOutput = `${{ steps.plan.outputs.stdout }}`;
             const planStatus = '${{ steps.plan.outcome }}' === 'success' ? '✅' : '❌';
             const fmtStatus  = '${{ steps.fmt.outcome }}'  === 'success' ? '✅' : '⚠️';
+            const valStatus  = '${{ steps.validate.outcome }}' === 'success' ? '✅' : '❌';
             const body = [
               `## Terraform Plan ${planStatus}`,
               `| Step | Status |`,
               `|---|---|`,
               `| Format | ${fmtStatus} |`,
-              `| Validate | ${{ steps.validate.outcome === 'success' && '✅' || '❌' }} |`,
+              `| Validate | ${valStatus} |`,
               `| Plan | ${planStatus} |`,
               ``,
               `<details><summary>Show Plan</summary>`,
@@ -164,7 +165,6 @@ jobs:
               `*Run: \`${{ github.run_id }}\` | Actor: @${{ github.actor }}*`
             ].join('\n');
 
-            // Delete previous bot comment if exists
             const comments = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
