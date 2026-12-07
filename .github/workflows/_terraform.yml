@@ -1,0 +1,214 @@
+name: Terraform (Reusable)
+
+# Reusable workflow — called by dev.yml, test.yml, prod.yml
+# Never triggered directly
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Environment to deploy (dev, test, prod)'
+        required: true
+        type: string
+      working_directory:
+        description: 'Terraform working directory'
+        required: true
+        type: string
+      action:
+        description: 'Action: plan | apply | destroy'
+        required: true
+        type: string
+        default: 'plan'
+      tf_version:
+        description: 'Terraform version'
+        required: false
+        type: string
+        default: '1.9.0'
+    secrets:
+      AZURE_CLIENT_ID:
+        required: true
+      AZURE_TENANT_ID:
+        required: true
+      AZURE_SUBSCRIPTION_ID:
+        required: true
+      TF_VAR_POSTGRES_PASSWORD:
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+env:
+  ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  ARM_USE_OIDC: "true"
+  ARM_USE_CLI: "false"
+
+jobs:
+  terraform:
+    name: Terraform ${{ inputs.environment }} (${{ inputs.action }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+
+    steps:
+      # -------------------------------------------------------
+      # 1. Checkout
+      # -------------------------------------------------------
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # -------------------------------------------------------
+      # 2. Azure Login via OIDC
+      # -------------------------------------------------------
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # -------------------------------------------------------
+      # 3. Setup Terraform
+      # -------------------------------------------------------
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ inputs.tf_version }}
+          terraform_wrapper: true
+
+      # -------------------------------------------------------
+      # 4. Init
+      # -------------------------------------------------------
+      - name: Terraform Init
+        id: init
+        run: terraform init -input=false
+
+      # -------------------------------------------------------
+      # 5. Format check
+      # -------------------------------------------------------
+      - name: Terraform Format
+        id: fmt
+        run: terraform fmt -check -recursive -diff
+
+      # -------------------------------------------------------
+      # 6. Validate
+      # -------------------------------------------------------
+      - name: Terraform Validate
+        id: validate
+        run: terraform validate -no-color
+
+      # -------------------------------------------------------
+      # 7. Plan
+      # -------------------------------------------------------
+      - name: Terraform Plan
+        id: plan
+        if: inputs.action != 'destroy'
+        run: |
+          terraform plan \
+            -no-color \
+            -input=false \
+            -out=tfplan \
+            -var="subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}" \
+            -var="postgres_password=${{ secrets.TF_VAR_POSTGRES_PASSWORD }}"
+
+      # -------------------------------------------------------
+      # 8. Upload plan artifact
+      # -------------------------------------------------------
+      - name: Upload Plan Artifact
+        if: inputs.action != 'destroy' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ inputs.environment }}-${{ github.run_id }}
+          path: ${{ inputs.working_directory }}/tfplan
+          retention-days: 5
+
+      # -------------------------------------------------------
+      # 9. Job summary
+      # -------------------------------------------------------
+      - name: Write Plan Summary
+        if: inputs.action != 'destroy' && always()
+        run: |
+          echo "## Terraform Plan — ${{ inputs.environment }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          terraform show -no-color tfplan 2>/dev/null || echo "No plan available"
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      # -------------------------------------------------------
+      # 10. Post plan to PR comment
+      # -------------------------------------------------------
+      - name: Post Plan to PR
+        if: github.event_name == 'pull_request' && inputs.action != 'destroy'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const env        = '${{ inputs.environment }}';
+            const planOutput = `${{ steps.plan.outputs.stdout }}`;
+            const planStatus = '${{ steps.plan.outcome }}' === 'success' ? '✅' : '❌';
+            const fmtStatus  = '${{ steps.fmt.outcome }}'  === 'success' ? '✅' : '⚠️';
+            const valStatus  = '${{ steps.validate.outcome }}' === 'success' ? '✅' : '❌';
+
+            const body = [
+              `## Terraform Plan — \`${env}\` ${planStatus}`,
+              `| Step | Status |`,
+              `|---|---|`,
+              `| Format | ${fmtStatus} |`,
+              `| Validate | ${valStatus} |`,
+              `| Plan | ${planStatus} |`,
+              ``,
+              `<details><summary>Show Plan</summary>`,
+              ``,
+              `\`\`\`hcl`,
+              planOutput.substring(0, 60000),
+              `\`\`\``,
+              `</details>`,
+              ``,
+              `*Run: \`${{ github.run_id }}\` | Actor: @${{ github.actor }}*`
+            ].join('\n');
+
+            const marker = `Terraform Plan — \`${env}\``;
+            const comments = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number
+            });
+            for (const c of comments.data) {
+              if (c.user.type === 'Bot' && c.body.includes(marker)) {
+                await github.rest.issues.deleteComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: c.id
+                });
+              }
+            }
+
+            github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body
+            });
+
+      # -------------------------------------------------------
+      # 11. Apply
+      # -------------------------------------------------------
+      - name: Terraform Apply
+        if: inputs.action == 'apply'
+        run: terraform apply -auto-approve -input=false tfplan
+
+      # -------------------------------------------------------
+      # 12. Destroy — explicit manual only
+      # -------------------------------------------------------
+      - name: Terraform Destroy
+        if: inputs.action == 'destroy'
+        run: |
+          terraform destroy \
+            -auto-approve \
+            -input=false \
+            -var="subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}" \
+            -var="postgres_password=${{ secrets.TF_VAR_POSTGRES_PASSWORD }}"

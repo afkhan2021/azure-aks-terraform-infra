@@ -1,0 +1,42 @@
+name: Dev — Terraform AKS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dev/**'
+      - '.github/workflows/dev.yml'
+      - '.github/workflows/_terraform.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'dev/**'
+      - '.github/workflows/dev.yml'
+      - '.github/workflows/_terraform.yml'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Action to perform'
+        required: true
+        default: 'plan'
+        type: choice
+        options: [plan, apply, destroy]
+
+# One run at a time per branch — never interrupt an apply
+concurrency:
+  group: terraform-dev-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: dev
+      working_directory: ./dev
+      action: ${{ github.event_name == 'workflow_dispatch' && inputs.action || github.event_name == 'pull_request' && 'plan' || 'apply' }}
+      tf_version: '1.9.0'
+    secrets:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_POSTGRES_PASSWORD: ${{ secrets.TF_VAR_POSTGRES_PASSWORD }}
