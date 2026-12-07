@@ -8,6 +8,9 @@ A production-ready setup for deploying a 3-tier application to Azure Kubernetes 
 
 ## Architecture
 
+> 📐 Full diagram: [`docs/aks-gitops-architecture.drawio`](docs/aks-gitops-architecture.drawio)
+> Open at [app.diagrams.net](https://app.diagrams.net) → File → Open from → Device
+
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │                        GitHub                                        │
