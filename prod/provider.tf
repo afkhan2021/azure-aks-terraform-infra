@@ -37,24 +37,28 @@ provider "azurerm" {
       roll_instances_when_required = true
     }
   }
-  # Auth controlled by environment variables:
-  # Locally:  az login
-  # CI/CD:    ARM_USE_OIDC=true + ARM_USE_CLI=false set in the workflow
   subscription_id = var.subscription_id
 }
 
+locals {
+  kube_host = try(azurerm_kubernetes_cluster.main.kube_admin_config[0].host, "")
+  kube_cert = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config[0].client_certificate), "")
+  kube_key  = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config[0].client_key), "")
+  kube_ca   = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config[0].cluster_ca_certificate), "")
+}
+
 provider "kubernetes" {
-  host                   = try(azurerm_kubernetes_cluster.main.kube_admin_config.0.host, "")
-  client_certificate     = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.client_certificate), "")
-  client_key             = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.client_key), "")
-  cluster_ca_certificate = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.cluster_ca_certificate), "")
+  host                   = local.kube_host
+  client_certificate     = local.kube_cert
+  client_key             = local.kube_key
+  cluster_ca_certificate = local.kube_ca
 }
 
 provider "helm" {
   kubernetes {
-    host                   = try(azurerm_kubernetes_cluster.main.kube_admin_config.0.host, "")
-    client_certificate     = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.client_certificate), "")
-    client_key             = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.client_key), "")
-    cluster_ca_certificate = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.cluster_ca_certificate), "")
+    host                   = local.kube_host
+    client_certificate     = local.kube_cert
+    client_key             = local.kube_key
+    cluster_ca_certificate = local.kube_ca
   }
 }

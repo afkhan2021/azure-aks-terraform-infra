@@ -2,7 +2,7 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "4.27.0" # Latest stable version with AKS fixes
+      version = "4.27.0"
     }
     random = {
       source  = "hashicorp/random"
@@ -18,7 +18,7 @@ terraform {
     }
     time = {
       source  = "hashicorp/time"
-      version = "~> 0.9" # For wait resources
+      version = "~> 0.9"
     }
   }
   required_version = ">= 1.5.0"
@@ -37,27 +37,34 @@ provider "azurerm" {
       roll_instances_when_required = true
     }
   }
-  # Auth is controlled entirely by environment variables:
-  # Locally:  az login sets the token automatically
+  # Auth controlled by environment variables:
+  # Locally:  az login
   # CI/CD:    ARM_USE_OIDC=true + ARM_USE_CLI=false set in the workflow
   subscription_id = var.subscription_id
 }
 
-# Dynamic Kubernetes provider configuration using admin credentials
-# This bypasses Azure AD authentication issues for automation scenarios
-provider "kubernetes" {
-  host                   = try(azurerm_kubernetes_cluster.main.kube_admin_config.0.host, "")
-  client_certificate     = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.client_certificate), "")
-  client_key             = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.client_key), "")
-  cluster_ca_certificate = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.cluster_ca_certificate), "")
+# Kubernetes and Helm providers use the cluster credentials once the cluster exists.
+# During the first apply (Stage 1), these providers are not invoked — only
+# azurerm resources are targeted. Stage 2 runs after the cluster is ready.
+locals {
+  kube_host = try(azurerm_kubernetes_cluster.main.kube_admin_config[0].host, "")
+  kube_cert = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config[0].client_certificate), "")
+  kube_key  = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config[0].client_key), "")
+  kube_ca   = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config[0].cluster_ca_certificate), "")
 }
 
-# Dynamic Helm provider configuration using admin credentials  
+provider "kubernetes" {
+  host                   = local.kube_host
+  client_certificate     = local.kube_cert
+  client_key             = local.kube_key
+  cluster_ca_certificate = local.kube_ca
+}
+
 provider "helm" {
   kubernetes {
-    host                   = try(azurerm_kubernetes_cluster.main.kube_admin_config.0.host, "")
-    client_certificate     = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.client_certificate), "")
-    client_key             = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.client_key), "")
-    cluster_ca_certificate = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.cluster_ca_certificate), "")
+    host                   = local.kube_host
+    client_certificate     = local.kube_cert
+    client_key             = local.kube_key
+    cluster_ca_certificate = local.kube_ca
   }
 }

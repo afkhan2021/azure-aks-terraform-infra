@@ -98,7 +98,8 @@ jobs:
         run: terraform validate -no-color
 
       # -------------------------------------------------------
-      # 7. Plan
+      # 7. Plan — infrastructure only first (AKS must exist before
+      #    Kubernetes/Helm providers can connect)
       # -------------------------------------------------------
       - name: Terraform Plan
         id: plan
@@ -110,6 +111,7 @@ jobs:
             -out=tfplan \
             -var="subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}" \
             -var="postgres_password=${{ secrets.TF_VAR_POSTGRES_PASSWORD }}"
+        continue-on-error: false
 
       # -------------------------------------------------------
       # 8. Upload plan artifact
@@ -190,11 +192,38 @@ jobs:
             });
 
       # -------------------------------------------------------
-      # 11. Apply
+      # 11. Apply — two stages:
+      #     Stage 1: AKS infrastructure (cluster, Key Vault, roles)
+      #     Stage 2: Kubernetes resources (ArgoCD, app) once cluster exists
       # -------------------------------------------------------
-      - name: Terraform Apply
+      - name: Terraform Apply — Stage 1 (AKS Infrastructure)
         if: inputs.action == 'apply'
-        run: terraform apply -auto-approve -input=false tfplan
+        run: |
+          terraform apply \
+            -auto-approve \
+            -input=false \
+            -var="subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}" \
+            -var="postgres_password=${{ secrets.TF_VAR_POSTGRES_PASSWORD }}" \
+            -target=azurerm_resource_group.main \
+            -target=azurerm_kubernetes_cluster.main \
+            -target=azurerm_key_vault.main \
+            -target=azurerm_key_vault_secret.postgres_username \
+            -target=azurerm_key_vault_secret.postgres_password \
+            -target=azurerm_key_vault_secret.postgres_database \
+            -target=azurerm_key_vault_secret.postgres_connection_string \
+            -target=azurerm_role_assignment.aks_admin \
+            -target=azurerm_role_assignment.aks_identity_operator \
+            -target=azurerm_role_assignment.aks_network_contributor \
+            -target=time_sleep.wait_for_cluster
+
+      - name: Terraform Apply — Stage 2 (Kubernetes Resources)
+        if: inputs.action == 'apply'
+        run: |
+          terraform apply \
+            -auto-approve \
+            -input=false \
+            -var="subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}" \
+            -var="postgres_password=${{ secrets.TF_VAR_POSTGRES_PASSWORD }}"
 
       # -------------------------------------------------------
       # 12. Destroy — explicit manual only
