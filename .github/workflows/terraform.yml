@@ -28,7 +28,7 @@ on:
 # Prevent concurrent runs on the same branch to avoid state lock conflicts
 concurrency:
   group: terraform-dev-${{ github.ref }}
-  cancel-in-progress: false  # queue rather than cancel — never interrupt an apply
+  cancel-in-progress: true
 
 permissions:
   id-token: write       # OIDC token for Azure login
