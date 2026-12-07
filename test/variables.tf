@@ -1,12 +1,13 @@
 variable "environment" {
-  description = "Environment name, such as 'prod', 'staging', 'dev'"
+  description = "Environment name"
   type        = string
-  default     = "dev"
+  default     = "test"
 }
+
 variable "location" {
   description = "Azure region for resources"
   type        = string
-  default     = "eastus"
+  default     = "northcentralus"
 }
 
 variable "resource_group_name" {
@@ -21,10 +22,16 @@ variable "kubernetes_cluster_name" {
   default     = "aks-gitops-cluster"
 }
 
+variable "node_count" {
+  description = "Number of nodes in the default node pool"
+  type        = number
+  default     = 2
+}
+
 variable "vm_size" {
   description = "Size of the Virtual Machine"
   type        = string
-  default     = "Standard_D2s_v3"
+  default     = "Standard_D4s_v3"
 }
 
 variable "kubernetes_version" {
@@ -57,7 +64,6 @@ variable "app_repo_path" {
   default     = "3tire-configs"
 }
 
-# Tags
 variable "tags" {
   description = "Tags to apply to all resources"
   type        = map(string)
@@ -65,31 +71,41 @@ variable "tags" {
     Environment = "test"
     Project     = "AKS-GitOps"
     ManagedBy   = "Terraform"
+    Owner       = "afkhan2021"
   }
 }
 
-# Key Vault Configuration
 variable "enable_key_vault" {
-  description = "Enable Azure Key Vault for storing sensitive data"
+  description = "Enable Key Vault for secrets management"
   type        = bool
   default     = true
 }
 
 variable "key_vault_sku" {
-  description = "SKU for the Key Vault"
+  description = "Key Vault SKU"
   type        = string
   default     = "standard"
 }
 
-# Database Configuration for Key Vault
 variable "postgres_username" {
-  description = "PostgreSQL username"
+  description = "PostgreSQL admin username"
   type        = string
   default     = "postgres"
+}
+
+variable "postgres_password" {
+  description = "PostgreSQL admin password"
+  type        = string
+  sensitive   = true
 }
 
 variable "postgres_database" {
   description = "PostgreSQL database name"
   type        = string
   default     = "goalsdb"
+}
+
+variable "subscription_id" {
+  description = "Azure subscription ID"
+  type        = string
 }

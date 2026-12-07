@@ -49,24 +49,14 @@ resource "helm_release" "argocd" {
     value = "{--insecure}"
   }
 
-  # Enhanced resource limits for test environment
+  # Resource limits for stability
   set {
     name  = "server.resources.limits.cpu"
-    value = "1000m" # Increased for test
-  }
-
-  set {
-    name  = "server.resources.limits.memory"
-    value = "1Gi" # Increased for test
-  }
-
-  set {
-    name  = "server.resources.requests.cpu"
     value = "500m"
   }
 
   set {
-    name  = "server.resources.requests.memory"
+    name  = "server.resources.limits.memory"
     value = "512Mi"
   }
 

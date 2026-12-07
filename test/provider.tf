@@ -2,7 +2,7 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "4.27.0" # Latest stable version with AKS fixes
+      version = "4.27.0"
     }
     random = {
       source  = "hashicorp/random"
@@ -18,7 +18,7 @@ terraform {
     }
     time = {
       source  = "hashicorp/time"
-      version = "~> 0.9" # For wait resources
+      version = "~> 0.9"
     }
   }
   required_version = ">= 1.5.0"
@@ -37,11 +37,12 @@ provider "azurerm" {
       roll_instances_when_required = true
     }
   }
-  use_msi = true
+  # Auth controlled by environment variables:
+  # Locally:  az login
+  # CI/CD:    ARM_USE_OIDC=true + ARM_USE_CLI=false set in the workflow
+  subscription_id = var.subscription_id
 }
 
-# Dynamic Kubernetes provider configuration using admin credentials
-# This bypasses Azure AD authentication issues for automation scenarios
 provider "kubernetes" {
   host                   = try(azurerm_kubernetes_cluster.main.kube_admin_config.0.host, "")
   client_certificate     = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.client_certificate), "")
@@ -49,7 +50,6 @@ provider "kubernetes" {
   cluster_ca_certificate = try(base64decode(azurerm_kubernetes_cluster.main.kube_admin_config.0.cluster_ca_certificate), "")
 }
 
-# Dynamic Helm provider configuration using admin credentials  
 provider "helm" {
   kubernetes {
     host                   = try(azurerm_kubernetes_cluster.main.kube_admin_config.0.host, "")

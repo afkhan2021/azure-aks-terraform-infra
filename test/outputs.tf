@@ -1,4 +1,3 @@
-# outputs.tf
 output "aks_cluster_name" {
   description = "Name of the AKS cluster"
   value       = azurerm_kubernetes_cluster.main.name
@@ -15,22 +14,6 @@ output "kube_config" {
   sensitive   = true
 }
 
-output "argocd_server_ip" {
-  description = "ArgoCD server external IP"
-  value       = "Run 'kubectl get svc argocd-server -n argocd' to get the external IP"
-}
-
-# Commented out since Log Analytics workspace is optional
-# output "log_analytics_workspace_id" {
-#   description = "Log Analytics workspace ID"
-#   value       = azurerm_log_analytics_workspace.main.id
-# }
-
-output "argocd_admin_password" {
-  description = "ArgoCD admin password command"
-  value       = "Run 'kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath=\"{.data.password}\" | base64 -d' to get the admin password"
-}
-
 output "resource_group_name" {
   description = "Name of the resource group"
   value       = azurerm_resource_group.main.name
@@ -39,4 +22,59 @@ output "resource_group_name" {
 output "environment" {
   description = "Environment name"
   value       = var.environment
+}
+
+output "key_vault_name" {
+  description = "Name of the Key Vault"
+  value       = var.enable_key_vault ? azurerm_key_vault.main[0].name : null
+}
+
+output "key_vault_id" {
+  description = "ID of the Key Vault"
+  value       = var.enable_key_vault ? azurerm_key_vault.main[0].id : null
+}
+
+output "key_vault_uri" {
+  description = "URI of the Key Vault"
+  value       = var.enable_key_vault ? azurerm_key_vault.main[0].vault_uri : null
+}
+
+output "postgres_username_secret_name" {
+  description = "Name of the PostgreSQL username secret in Key Vault"
+  value       = var.enable_key_vault ? azurerm_key_vault_secret.postgres_username[0].name : null
+}
+
+output "postgres_password_secret_name" {
+  description = "Name of the PostgreSQL password secret in Key Vault"
+  value       = var.enable_key_vault ? azurerm_key_vault_secret.postgres_password[0].name : null
+}
+
+output "postgres_database_secret_name" {
+  description = "Name of the PostgreSQL database secret in Key Vault"
+  value       = var.enable_key_vault ? azurerm_key_vault_secret.postgres_database[0].name : null
+}
+
+output "postgres_connection_string_secret_name" {
+  description = "Name of the PostgreSQL connection string secret in Key Vault"
+  value       = var.enable_key_vault ? azurerm_key_vault_secret.postgres_connection_string[0].name : null
+}
+
+output "cluster_identity_principal_id" {
+  description = "Principal ID of the AKS cluster managed identity"
+  value       = azurerm_kubernetes_cluster.main.identity[0].principal_id
+}
+
+output "tenant_id" {
+  description = "Azure tenant ID"
+  value       = data.azurerm_client_config.current.tenant_id
+}
+
+output "kubelet_identity_client_id" {
+  description = "Client ID of the AKS kubelet managed identity"
+  value       = azurerm_kubernetes_cluster.main.kubelet_identity[0].client_id
+}
+
+output "kubelet_identity_object_id" {
+  description = "Object ID of the AKS kubelet managed identity"
+  value       = azurerm_kubernetes_cluster.main.kubelet_identity[0].object_id
 }
