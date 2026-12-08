@@ -100,7 +100,7 @@ A production-ready setup for deploying a 3-tier application to Azure Kubernetes 
 | Auth (CI/CD) | Azure OIDC | Passwordless GitHub → Azure authentication |
 | Secret Management | Azure Key Vault + CSI Driver | Injects DB credentials into pods |
 | State Backend | Azure Blob Storage | Remote Terraform state (`tfstateaksgitops`) |
-| Container Runtime | AKS (Azure CNI) | Kubernetes 1.32.5, auto-scaling 1–5 nodes |
+| Container Runtime | AKS (Azure CNI) | Kubernetes 1.37.1, auto-scaling 1–5 nodes |
 
 ---
 
@@ -216,7 +216,7 @@ resource_group_name     = "aks-gitops-rg"
 kubernetes_cluster_name = "aks-gitops-cluster"
 node_count              = 2
 vm_size                 = "Standard_D2s_v3"
-kubernetes_version      = "1.32.5"
+kubernetes_version      = "1.37.1"
 subscription_id         = "7215a4b7-1045-4e00-810b-4e0ce22d899e"
 gitops_repo_url         = "https://github.com/afkhan2021/azure-aks-terraform-infra.git"
 argocd_namespace        = "argocd"
