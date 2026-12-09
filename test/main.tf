@@ -33,6 +33,8 @@ resource "azurerm_kubernetes_cluster" "main" {
   dns_prefix          = "${var.kubernetes_cluster_name}-${var.environment}"
   node_resource_group = local.infra_nodes_rg_name
   kubernetes_version  = var.kubernetes_version
+  # Keep the OIDC issuer enabled; Azure does not allow disabling it after creation.
+  oidc_issuer_enabled = true
 
   timeouts {
     create = "30m"
@@ -46,7 +48,7 @@ resource "azurerm_kubernetes_cluster" "main" {
     vm_size                     = var.vm_size
     temporary_name_for_rotation = "tmpdefault"
     auto_scaling_enabled        = true
-    min_count                   = 2
+    min_count                   = var.node_count
     max_count                   = 8
   }
 

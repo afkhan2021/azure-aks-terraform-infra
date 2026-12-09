@@ -26,6 +26,11 @@ variable "node_count" {
   description = "Number of nodes in the default node pool"
   type        = number
   default     = 2
+
+  validation {
+    condition     = var.node_count >= 2 && var.node_count <= 8
+    error_message = "The test system node pool must have between 2 and 8 nodes."
+  }
 }
 
 variable "vm_size" {
@@ -61,7 +66,7 @@ variable "app_repo_url" {
 variable "app_repo_path" {
   description = "Path within the repository for the application manifests"
   type        = string
-  default     = "3tire-configs"
+  default     = "manifest-files/3tire-configs"
 }
 
 variable "tags" {

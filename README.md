@@ -65,7 +65,7 @@ flowchart LR
 
 Azure authentication uses OIDC rather than a stored Azure client secret; the PostgreSQL password is still supplied to Actions as a GitHub secret. The AKS Key Vault CSI add-on is enabled, but the application’s current secret-sync path is External Secrets Operator (ESO). The frontend and ArgoCD are exposed through LoadBalancer services; the current ArgoCD configuration allows traffic from `0.0.0.0/0`.
 
-> **GitOps path:** dev now points to `manifest-files/3tire-configs/`, the directory containing the manifests. Test and prod still default to `3tire-configs`; correct those defaults before applying those environments. GitHub Actions does not load local `.tfvars`.
+> **GitOps path:** dev, test, and prod point to `manifest-files/3tire-configs/`, the directory containing the manifests. GitHub Actions does not load local `.tfvars`.
 
 ### Component Summary
 
