@@ -27,7 +27,7 @@ flowchart LR
     KV["Per-environment Key Vault"]
     subgraph Cluster["AKS workload (per environment)"]
       AKS["Kubernetes 1.37.1<br/>Dev: D4s_v6 · 2–5 nodes<br/>Test: D4s_v6 · 2–8 nodes<br/>Prod: D8s_v6 · 3–10 nodes"]
-      Argo["ArgoCD 6.0.1<br/>Public LoadBalancer"]
+      Argo["ArgoCD 6.0.1<br/>Dev/test: public · Prod: ClusterIP"]
       AppNS["Namespace: 3tirewebapp-{env}"]
       FrontSvc["Static app Service<br/>LoadBalancer :3000"]
       Front["Goals app<br/>Nginx · 2 replicas"]
@@ -51,7 +51,44 @@ flowchart LR
   Repo -->|"GitOps source: manifest-files/3tire-configs/overlays/{env} · polled by ArgoCD"| Argo
 ```
 
-The app is static HTML, CSS, and JavaScript built into an Nginx image by `manifest-files/3tire-configs/base/Dockerfile`. A runtime script reads the Kubernetes namespace and displays the `dev`, `test`, or `prod` environment badge. The image is published to the shared Basic ACR, and AKS kubelet identities receive `AcrPull` access through Terraform. Goals are stored in the browser's `localStorage`, so they are not shared across browsers or devices. Key Vault and External Secrets Operator remain provisioned for other or future workloads, but this static app does not consume database secrets. The app is exposed through a LoadBalancer on port 3000. ArgoCD also currently uses a public LoadBalancer that allows `0.0.0.0/0`; use port forwarding for administration and restrict this before production.
+The app is static HTML, CSS, and JavaScript built into an Nginx image by `manifest-files/3tire-configs/base/Dockerfile`. A runtime script reads the Kubernetes namespace and displays the `dev`, `test`, or `prod` environment badge. The image is published to the shared Basic ACR, and AKS kubelet identities receive `AcrPull` access through Terraform. Goals are stored in the browser's `localStorage`, so they are not shared across browsers or devices. Key Vault and External Secrets Operator remain provisioned for other or future workloads, but this static app does not consume database secrets. The app is exposed through a LoadBalancer on port 3000. Dev and test ArgoCD currently use a public LoadBalancer; production keeps ArgoCD internal (`ClusterIP`) and accesses it through a local port-forward.
+
+### Deployment Flow
+
+The app image and the Azure infrastructure use separate deployment paths. Publishing an image does not run Terraform; changing Terraform configuration does not rebuild the app image.
+
+```mermaid
+flowchart TD
+  subgraph App["Application delivery"]
+    Source["Update app source"] --> Build["Build Docker image locally"]
+    Build --> Push["Push versioned image to ACR"]
+    Push --> Manifest["Update image tag in the Kustomize base"]
+    Manifest --> Commit["Push manifest change to main"]
+    Commit --> Argo["ArgoCD detects Git change"]
+    Argo --> ApplyApp["Sync overlay into environment namespace"]
+    ACR["Azure Container Registry"] -->|"AKS kubelet identity · AcrPull"| ApplyApp
+    ApplyApp --> Service["Kubernetes Service · LoadBalancer :3000"]
+  end
+
+  subgraph Infra["Infrastructure delivery"]
+    TFChange["Change dev/, test/, or prod/ Terraform"] --> PR["Pull request"]
+    PR --> Check["GitHub Actions: init, format, validate, plan"]
+    Check --> Merge["Merge to main"]
+    Merge --> EnvChoice{"Environment"}
+    EnvChoice -->|"dev or test"| AutoApply["Terraform apply"]
+    EnvChoice -->|"prod push"| ProdPlan["Terraform plan only"]
+    Manual["Run workflow manually"] --> ManualChoice{"Select action"}
+    ManualChoice -->|"plan"| ManualPlan["Terraform plan only"]
+    ManualChoice -->|"apply"| Review["GitHub prod Environment approval"]
+    Review --> ProdApply["Terraform plan then apply"]
+    AutoApply --> Cluster["AKS infrastructure and ArgoCD"]
+    ProdApply --> Cluster
+    ProdPlan --> PlanReview["Review plan; no resources applied"]
+    ManualPlan --> PlanReview
+  end
+```
+
+For production, first run the prod workflow with `action: plan` and review its plan. Then run it again with `action: apply`; GitHub's `prod` Environment protection rules must be approved before the job proceeds. A push to `prod/**` intentionally runs a plan only.
 
 > **GitOps path:** each environment points ArgoCD to its own Kustomize overlay under `manifest-files/3tire-configs/overlays/`. GitHub Actions does not load local `.tfvars`.
 >
@@ -181,9 +218,22 @@ Make sure the GitHub Environments `dev`, `test`, and `prod` exist; the federated
 
 | Trigger | What runs |
 |---|---|
-| Pull request to `main` (changes in `dev/**`) | `init` → `validate` → `plan` → posts plan as PR comment |
-| Push/merge to `main` (changes in `dev/**`) | `init` → `validate` → `plan` → `apply` |
-| Manual (`workflow_dispatch`) | Same as push to main |
+| Pull request to `main` (changes under `dev/**`, `test/**`, or `prod/**`) | Matching environment workflow: `init` → `format` → `validate` → `plan`; posts plan as a PR comment |
+| Push/merge to `main` (changes under `dev/**` or `test/**`) | Matching environment workflow: `init` → `format` → `validate` → `plan` → `apply` |
+| Push/merge to `main` (changes under `prod/**`) | Prod workflow: `init` → `format` → `validate` → `plan` only; no automatic apply |
+| Manual (`workflow_dispatch`) | Choose `plan`, `apply`, or `destroy`; production apply/destroy also require the configured GitHub Environment approval |
+
+### Deploying Production
+
+Production infrastructure is deliberately not applied by a push. To provision or update it:
+
+1. Open **Actions → Prod — Terraform AKS → Run workflow** on `main`.
+2. Select `plan`, run the workflow, and approve the job if the `prod` Environment requests approval.
+3. Review the Terraform plan and confirm the changes are intended.
+4. Run the workflow again with `apply` and approve the production Environment gate.
+5. After Terraform creates AKS and ArgoCD, ArgoCD syncs `manifest-files/3tire-configs/overlays/prod`; verify the application is healthy before sharing its LoadBalancer address. Access production ArgoCD through `kubectl port-forward -n argocd svc/argocd-server 8080:443` and `https://localhost:8080`.
+
+The app manifest already has a `prod` overlay, but the production app is not live until the production Terraform apply completes. Production ArgoCD uses the chart's TLS defaults and an internal `ClusterIP` service; it is not exposed through a public load balancer.
 
 ---
 
@@ -302,7 +352,7 @@ kubectl port-forward svc/frontend -n 3tirewebapp-dev 3000:3000
 # Open http://localhost:3000
 ```
 
-The same app is deployed to test and prod in their respective `3tirewebapp-{env}` namespaces. Goals are stored in the browser only; they are not shared across browsers or devices.
+The same app is configured for test and prod in their respective `3tirewebapp-{env}` namespaces. Production is created only after the manual production Terraform apply described above. Goals are stored in the browser only; they are not shared across browsers or devices.
 
 ---
 

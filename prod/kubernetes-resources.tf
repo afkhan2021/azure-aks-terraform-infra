@@ -31,22 +31,7 @@ resource "helm_release" "argocd" {
 
   set {
     name  = "server.service.type"
-    value = "LoadBalancer"
-  }
-
-  set {
-    name  = "server.service.loadBalancerSourceRanges"
-    value = "{0.0.0.0/0}"
-  }
-
-  set {
-    name  = "configs.params.server\\.insecure"
-    value = "true"
-  }
-
-  set {
-    name  = "server.extraArgs"
-    value = "{--insecure}"
+    value = "ClusterIP"
   }
 
   # Resource limits for stability
