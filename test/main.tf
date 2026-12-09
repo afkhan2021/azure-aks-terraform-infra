@@ -21,6 +21,7 @@ resource "random_string" "suffix" {
 }
 
 resource "azurerm_resource_group" "main" {
+  # The deployment identity needs RBAC administration at this scope for AKS role assignments.
   name     = "${var.resource_group_name}-${var.environment}"
   location = var.location
   tags     = local.common_tags

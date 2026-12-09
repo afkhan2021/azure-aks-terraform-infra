@@ -66,6 +66,8 @@ flowchart LR
 Azure authentication uses OIDC rather than a stored Azure client secret; the PostgreSQL password is still supplied to Actions as a GitHub secret. The AKS Key Vault CSI add-on is enabled, but the application’s current secret-sync path is External Secrets Operator (ESO). The frontend and ArgoCD are exposed through LoadBalancer services; the current ArgoCD configuration allows traffic from `0.0.0.0/0`.
 
 > **GitOps path:** dev, test, and prod point to `manifest-files/3tire-configs/`, the directory containing the manifests. GitHub Actions does not load local `.tfvars`.
+>
+> **Environment RBAC:** The GitHub deployment identity needs **User Access Administrator** scoped to each environment resource group so Terraform can create the AKS role assignments. Pre-create the group, grant the scoped role, and import the group into that environment's Terraform state before its first apply; avoid subscription-wide RBAC administration.
 
 ### Component Summary
 
