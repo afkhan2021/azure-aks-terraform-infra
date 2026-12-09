@@ -60,14 +60,17 @@ The app image and the Azure infrastructure use separate deployment paths. Publis
 ```mermaid
 flowchart TD
   subgraph App["Application delivery"]
-    Source["Update app source"] --> Build["Build Docker image locally"]
-    Build --> Push["Push versioned image to ACR"]
-    Push --> Manifest["Update image tag in the Kustomize base"]
-    Manifest --> Commit["Push manifest change to main"]
-    Commit --> Argo["ArgoCD detects Git change"]
-    Argo --> ApplyApp["Sync overlay into environment namespace"]
-    ACR["Azure Container Registry"] -->|"AKS kubelet identity · AcrPull"| ApplyApp
-    ApplyApp --> Service["Kubernetes Service · LoadBalancer :3000"]
+    Source["Create or update app source"] --> Dockerfile["Create or update Dockerfile"]
+    Dockerfile --> Build["Build a tagged container image locally"]
+    Build --> Push["Push image to Azure Container Registry"]
+    Push --> Manifest["Set the image tag in the Kustomize manifest"]
+    Manifest --> Commit["Commit and push manifest change to Git"]
+    Commit --> Argo["ArgoCD detects repository change"]
+    Argo --> Sync["ArgoCD syncs the environment overlay"]
+    Sync --> Deployment["Kubernetes Deployment rolls out Pods"]
+    ACR["Azure Container Registry"] -->|"AKS kubelet identity · AcrPull"| Pull["AKS pulls the image"]
+    Pull --> Deployment
+    Deployment --> Service["Kubernetes Service · LoadBalancer :3000"]
   end
 
   subgraph Infra["Infrastructure delivery"]
