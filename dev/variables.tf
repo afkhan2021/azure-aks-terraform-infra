@@ -25,12 +25,17 @@ variable "node_count" {
   description = "Number of nodes in the default node pool"
   type        = number
   default     = 2
+
+  validation {
+    condition     = var.node_count >= 2 && var.node_count <= 5
+    error_message = "The dev system node pool must have between 2 and 5 nodes."
+  }
 }
 
 variable "vm_size" {
   description = "Size of the Virtual Machine"
   type        = string
-  default     = "Standard_D2s_v6"
+  default     = "Standard_D4s_v6"
 }
 
 variable "kubernetes_version" {

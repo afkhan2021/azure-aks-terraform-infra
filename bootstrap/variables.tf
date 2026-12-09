@@ -1,0 +1,61 @@
+variable "subscription_id" {
+  description = "Subscription where Terraform state and the GitHub identity will be created"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9a-fA-F-]{36}$", var.subscription_id))
+    error_message = "subscription_id must be an Azure subscription UUID."
+  }
+}
+
+variable "location" {
+  description = "Azure region for the bootstrap resources"
+  type        = string
+  default     = "northcentralus"
+}
+
+variable "state_resource_group_name" {
+  description = "Resource group for the remote Terraform state account"
+  type        = string
+  default     = "tfstate-rg"
+}
+
+variable "storage_account_name" {
+  description = "Globally unique Azure Storage account name for Terraform state"
+  type        = string
+  default     = "tfstateaksgitops"
+
+  validation {
+    condition     = can(regex("^[a-z0-9]{3,24}$", var.storage_account_name))
+    error_message = "Storage account names must be 3-24 lowercase letters or numbers."
+  }
+}
+
+variable "state_container_name" {
+  description = "Blob container for Terraform state"
+  type        = string
+  default     = "tfstate"
+}
+
+variable "identity_resource_group_name" {
+  description = "Resource group for the GitHub Actions managed identity"
+  type        = string
+  default     = "terraform-identity-rg"
+}
+
+variable "identity_name" {
+  description = "User-assigned managed identity name for GitHub Actions"
+  type        = string
+  default     = "terraform-aks-gitops-identity"
+}
+
+variable "github_repository" {
+  description = "GitHub repository in owner/name format"
+  type        = string
+  default     = "afkhan2021/azure-aks-terraform-infra"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", var.github_repository))
+    error_message = "github_repository must be in owner/name format."
+  }
+}

@@ -63,7 +63,7 @@ resource "azurerm_kubernetes_cluster" "main" {
 
     # Enable auto-scaling for better reliability
     auto_scaling_enabled = true
-    min_count            = 1
+    min_count            = var.node_count
     max_count            = 5
   }
 

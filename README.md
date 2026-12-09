@@ -40,8 +40,6 @@ A production-ready setup for deploying a 3-tier application to Azure Kubernetes 
 │                                                        │                         │
 │   ┌────────────────────────────────────────────────────┤                         │
 │   │  OIDC Federated Credentials (no stored secrets)    │                         │
-│   │  github-main      → ref:refs/heads/main            │                         │
-│   │  github-pr        → pull_request                   │                         │
 │   │  github-env-dev   → environment:dev                │                         │
 │   │  github-env-test  → environment:test               │                         │
 │   │  github-env-prod  → environment:prod               │                         │
@@ -117,6 +115,7 @@ azure-aks-terraform-infra/
 │       └── terraform.yml          # Deprecated stub
 ├── docs/
 │   └── aks-gitops-architecture.drawio  # Full architecture diagram
+├── bootstrap/                     # State storage + GitHub OIDC identity setup
 ├── dev/                           # Development environment
 │   ├── main.tf                    # AKS cluster + Key Vault
 │   ├── provider.tf                # Azure, Kubernetes, Helm providers
@@ -166,26 +165,41 @@ kubectl version --client
 
 This repo uses OIDC — no client secrets stored in GitHub. The pipeline authenticates to Azure using a Managed Identity with federated credentials.
 
-### Azure Resources Created
+### Bootstrap Azure state and GitHub OIDC
 
-| Resource | Name | Purpose |
-|---|---|---|
-| Managed Identity | `terraform-aks-gitops-identity` | Pipeline identity |
-| Role Assignment | Contributor | Create/manage AKS resources |
-| Role Assignment | Storage Blob Data Contributor | Read/write Terraform state |
-| Federated Credential | `github-main` | Trusts pushes to `main` |
-| Federated Credential | `github-pr` | Trusts pull requests |
-| Storage Account | `tfstateaksgitops` | Terraform remote state |
+The configuration in `bootstrap/` creates the remote state storage account and container, a user-assigned managed identity, its subscription and state roles, and federated credentials for the `dev`, `test`, and `prod` GitHub Environments. It does **not** create an AKS cluster. Bootstrap itself uses local Terraform state because it creates the remote backend; keep that local state file secure and backed up.
 
-### GitHub Repository Secrets Required
+Use a subscription that has sufficient AKS quota before continuing. The previous Azure for Students subscription had no Dsv6-family quota; Azure for Students subscriptions aren't eligible for quota increases. Dev requires at least two `Standard_D4s_v6` system nodes (8 vCPUs), with additional quota needed for autoscaling.
 
-Go to **Settings → Secrets and variables → Actions** and add:
+The operator needs permission to create subscription role assignments. The GitHub identity receives `Contributor` at subscription scope so it can create environment resource groups; review this broad scope before using the setup for production.
 
-| Secret | Value |
+From the repository root, sign in to the intended subscription, then bootstrap the state backend and OIDC identity:
+
+```bash
+az login
+az account set --subscription "<subscription-id>"
+
+terraform -chdir=bootstrap init
+terraform -chdir=bootstrap apply \
+  -var="subscription_id=$(az account show --query id -o tsv)"
+```
+
+The default storage account name must be globally unique. If Azure reports that it is unavailable, choose a unique lowercase alphanumeric name with 3–24 characters, pass it with `-var="storage_account_name=<unique-name>"`, and update the `storage_account_name` value in `bootstrap/main.tf`, `dev/backend.tf`, `test/backend.tf`, and `prod/backend.tf`.
+
+The bootstrap assigns Blob Data Contributor to the signed-in operator and GitHub identity. If the first apply gets a storage authorization error, wait for role propagation and rerun it. Bootstrap intentionally keeps its state local because this configuration creates the remote backend; keep `bootstrap/terraform.tfstate` secure and backed up, and do not commit it.
+
+The `dev`, `test`, and `prod` environment states use the remote backend. If you chose a different storage account name, update it in all three environment backend files.
+
+Then go to **Settings → Secrets and variables → Actions** and replace the old values with outputs from the bootstrap configuration:
+
+| GitHub Actions secret | Bootstrap output |
 |---|---|
-| `AZURE_CLIENT_ID` | `6e54449d-7ab0-45ec-bf55-671a75c4c647` |
-| `AZURE_TENANT_ID` | `a893bdd2-f460-4252-aa34-4d057436a09d` |
-| `AZURE_SUBSCRIPTION_ID` | `7215a4b7-1045-4e00-810b-4e0ce22d899e` |
+| `AZURE_CLIENT_ID` | `terraform -chdir=bootstrap output -raw github_client_id` |
+| `AZURE_TENANT_ID` | `terraform -chdir=bootstrap output -raw tenant_id` |
+| `AZURE_SUBSCRIPTION_ID` | `terraform -chdir=bootstrap output -raw subscription_id` |
+| `TF_VAR_POSTGRES_PASSWORD` | Create a new strong database password |
+
+Make sure the GitHub Environments `dev`, `test`, and `prod` exist; the federated credentials trust those environment subjects. Only run the AKS workflows after the backend and secrets have been recreated.
 
 ### Pipeline Behaviour
 
@@ -206,7 +220,7 @@ cd azure-aks-terraform-infra
 
 # 2. Login to Azure
 az login
-az account set --subscription "7215a4b7-1045-4e00-810b-4e0ce22d899e"
+az account set --subscription "<subscription-id>"
 
 # 3. Create terraform.tfvars (gitignored — never commit this)
 cat > dev/terraform.tfvars << 'EOF'
@@ -215,9 +229,9 @@ location                = "northcentralus"
 resource_group_name     = "aks-gitops-rg"
 kubernetes_cluster_name = "aks-gitops-cluster"
 node_count              = 2
-vm_size                 = "Standard_D2s_v6"
+vm_size                 = "Standard_D4s_v6"
 kubernetes_version      = "1.37.1"
-subscription_id         = "7215a4b7-1045-4e00-810b-4e0ce22d899e"
+subscription_id         = "<subscription-id>"
 gitops_repo_url         = "https://github.com/afkhan2021/azure-aks-terraform-infra.git"
 argocd_namespace        = "argocd"
 app_repo_url            = "https://github.com/itsBaivab/gitops-configs.git"
@@ -236,7 +250,7 @@ EOF
 
 # 4. Init and deploy
 cd dev/
-terraform init
+terraform init -reconfigure
 terraform plan
 terraform apply -auto-approve
 ```
@@ -251,18 +265,18 @@ terraform apply -auto-approve
 
 | Environment | Location | VM Size | Nodes (auto-scale) | State Key |
 |---|---|---|---|---|
-| `dev` | northcentralus | Standard_D2s_v6 | 1–5 | `dev.gitops.tfstate` |
-| `test` | northcentralus | Standard_D4s_v6 | 1–5 | `test.gitops.tfstate` |
-| `prod` | northcentralus | Standard_D8s_v6 | 1–5 | `prod.gitops.tfstate` |
+| `dev` | northcentralus | Standard_D4s_v6 | 2–5 | `dev.gitops.tfstate` |
+| `test` | northcentralus | Standard_D4s_v6 | 2–8 | `test.gitops.tfstate` |
+| `prod` | northcentralus | Standard_D8s_v6 | 3–10 | `prod.gitops.tfstate` |
 
 All three environments share the same storage account (`tfstateaksgitops`) with separate state keys.
 
 ```bash
 # Deploy test
-cd test/ && terraform init && terraform apply -auto-approve
+cd test/ && terraform init -reconfigure && terraform apply -auto-approve
 
 # Deploy prod
-cd prod/ && terraform init && terraform apply -auto-approve
+cd prod/ && terraform init -reconfigure && terraform apply -auto-approve
 ```
 
 ---
@@ -338,9 +352,10 @@ kubectl get secretproviderclass -n 3tirewebapp-dev
 
 ### `terraform init` fails — subscription id not specified
 
-Add `subscription_id` to `backend.tf` or pass it at init time:
+Select the intended subscription before initializing locally. GitHub Actions gets the subscription from `AZURE_SUBSCRIPTION_ID`.
 ```bash
-terraform init -backend-config="subscription_id=7215a4b7-1045-4e00-810b-4e0ce22d899e"
+az account set --subscription "<subscription-id>"
+terraform init
 ```
 
 ### GitHub Actions — OIDC login fails
@@ -358,7 +373,7 @@ az identity federated-credential list \
 Role propagation can take 2–3 minutes. Re-run the workflow. If it persists:
 ```bash
 az role assignment list \
-  --assignee 5aad6df0-252f-4725-ad89-2c80492c8096 \
+  --assignee "$(terraform -chdir=bootstrap output -raw github_principal_id)" \
   --query "[].{Role:roleDefinitionName, Scope:scope}" -o table
 ```
 
