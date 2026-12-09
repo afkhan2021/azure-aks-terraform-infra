@@ -225,8 +225,10 @@ jobs:
             -target=azurerm_key_vault_secret.postgres_database \
             -target=azurerm_key_vault_secret.postgres_connection_string \
             -target=azurerm_role_assignment.aks_admin \
+            -target=azurerm_role_assignment.aks_acr_pull \
             -target=azurerm_role_assignment.aks_identity_operator \
             -target=azurerm_role_assignment.aks_network_contributor \
+            -target=time_sleep.wait_for_acr_pull \
             -target=time_sleep.wait_for_cluster
 
       - name: Terraform Apply — Stage 2 (Kubernetes Resources)

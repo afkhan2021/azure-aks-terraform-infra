@@ -66,7 +66,19 @@ variable "app_repo_url" {
 variable "app_repo_path" {
   description = "Path within the repository for the application manifests"
   type        = string
-  default     = "manifest-files/3tire-configs"
+  default     = "manifest-files/3tire-configs/overlays/prod"
+}
+
+variable "acr_name" {
+  description = "Shared Azure Container Registry name"
+  type        = string
+  default     = "ariflabsgitops"
+}
+
+variable "acr_resource_group_name" {
+  description = "Resource group containing the shared Azure Container Registry"
+  type        = string
+  default     = "aks-gitops-acr-rg"
 }
 
 variable "tags" {

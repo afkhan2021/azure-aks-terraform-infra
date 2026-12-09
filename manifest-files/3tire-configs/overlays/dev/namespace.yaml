@@ -3,4 +3,5 @@ kind: Namespace
 metadata:
   name: 3tirewebapp-dev
   labels:
-    app: 3tirewebapp
+    app.kubernetes.io/part-of: arif-labs-goals
+    environment: dev

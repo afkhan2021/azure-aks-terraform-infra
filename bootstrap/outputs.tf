@@ -32,3 +32,13 @@ output "state_container_name" {
   description = "Blob container containing the Terraform state"
   value       = azurerm_storage_container.state.name
 }
+
+output "container_registry_name" {
+  description = "Name of the shared Azure Container Registry"
+  value       = azurerm_container_registry.app.name
+}
+
+output "container_registry_login_server" {
+  description = "Login server for the shared Azure Container Registry"
+  value       = azurerm_container_registry.app.login_server
+}

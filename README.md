@@ -2,7 +2,7 @@
 
 **Author:** Arif Khan ([@afkhan2021](https://github.com/afkhan2021))
 
-A production-ready setup for deploying a 3-tier application to Azure Kubernetes Service (AKS) using GitOps principles — Terraform provisions the infrastructure, ArgoCD manages continuous deployment, and GitHub Actions automates the entire pipeline via OIDC authentication.
+A GitOps setup for deploying a locally maintained static Goals app to Azure Kubernetes Service (AKS) — Terraform provisions the infrastructure, ArgoCD manages continuous deployment, and GitHub Actions automates the pipeline via OIDC authentication.
 
 ---
 
@@ -20,6 +20,7 @@ flowchart LR
   Bootstrap["Bootstrap Terraform<br/>local state"]
 
   subgraph Azure["Azure · North Central US"]
+    ACR["Azure Container Registry<br/>Basic · ariflabsgitops.azurecr.io"]
     Identity["User-assigned identity<br/>terraform-aks-gitops-identity"]
     State["Azure Blob state<br/>dev/test/prod state keys"]
     EnvRG["Per-environment resource groups"]
@@ -27,27 +28,12 @@ flowchart LR
     subgraph Cluster["AKS workload (per environment)"]
       AKS["Kubernetes 1.37.1<br/>Dev: D4s_v6 · 2–5 nodes<br/>Test: D4s_v6 · 2–8 nodes<br/>Prod: D8s_v6 · 3–10 nodes"]
       Argo["ArgoCD 6.0.1<br/>Public LoadBalancer"]
-      ESO["External Secrets Operator<br/>controller in external-secrets-system"]
       AppNS["Namespace: 3tirewebapp-{env}"]
-      K8sSecret["postgres-credentials-from-kv<br/>Kubernetes Secret"]
-      FrontSvc["Frontend Service<br/>LoadBalancer :3000"]
-      Front["Frontend Deployment · 2 replicas"]
-      BackSvc["Backend Service<br/>ClusterIP :8080"]
-      Back["Backend Deployment · 2 replicas"]
-      DB["PostgreSQL · 1 replica<br/>ClusterIP :5432 · 5Gi PVC"]
+      FrontSvc["Static app Service<br/>LoadBalancer :3000"]
+      Front["Goals app<br/>Nginx · 2 replicas"]
       AKS --> Argo
       FrontSvc --> Front
-      BackSvc --> Back
       AppNS --> FrontSvc
-      AppNS --> BackSvc
-      AppNS --> DB
-      KV -->|"Managed identity reads secrets"| ESO
-      ESO -->|"Syncs Key Vault values"| K8sSecret
-      AppNS --> K8sSecret
-      K8sSecret --> Back
-      K8sSecret --> DB
-      Front -->|"API :8080"| BackSvc
-      Back -->|"SQL :5432"| DB
     end
   end
 
@@ -60,12 +46,14 @@ flowchart LR
   Actions -->|"Terraform apply"| EnvRG
   Bootstrap --> Identity
   Bootstrap --> State
-  Repo -->|"GitOps source: manifest-files/3tire-configs/ · polled by ArgoCD"| Argo
+  Bootstrap --> ACR
+  ACR -->|"Kubelet AcrPull role"| AKS
+  Repo -->|"GitOps source: manifest-files/3tire-configs/overlays/{env} · polled by ArgoCD"| Argo
 ```
 
-Azure authentication uses OIDC rather than a stored Azure client secret; the PostgreSQL password is still supplied to Actions as a GitHub secret. The AKS Key Vault CSI add-on is enabled, but the application’s current secret-sync path is External Secrets Operator (ESO). The frontend and ArgoCD are exposed through LoadBalancer services; the current ArgoCD configuration allows traffic from `0.0.0.0/0`.
+The app is static HTML, CSS, and JavaScript built into an Nginx image by `manifest-files/3tire-configs/base/Dockerfile`. The image is published to the shared Basic ACR, and AKS kubelet identities receive `AcrPull` access through Terraform. Goals are stored in the browser's `localStorage`, so they are not shared across browsers or devices. Key Vault and External Secrets Operator remain provisioned for other or future workloads, but this static app does not consume database secrets. The app is exposed through a LoadBalancer on port 3000. ArgoCD also currently uses a public LoadBalancer that allows `0.0.0.0/0`; use port forwarding for administration and restrict this before production.
 
-> **GitOps path:** dev, test, and prod point to `manifest-files/3tire-configs/`, the directory containing the manifests. GitHub Actions does not load local `.tfvars`.
+> **GitOps path:** each environment points ArgoCD to its own Kustomize overlay under `manifest-files/3tire-configs/overlays/`. GitHub Actions does not load local `.tfvars`.
 >
 > **Environment RBAC:** The GitHub deployment identity needs **User Access Administrator** scoped to each environment resource group so Terraform can create the AKS role assignments. Pre-create the group, grant the scoped role, and import the group into that environment's Terraform state before its first apply; avoid subscription-wide RBAC administration.
 
@@ -77,8 +65,10 @@ Azure authentication uses OIDC rather than a stored Azure client secret; the Pos
 | GitOps Engine | ArgoCD 6.0.1 | Syncs app manifests from Git to cluster |
 | CI/CD Pipeline | GitHub Actions | Path-filtered plan/apply workflows; prod push is plan-only |
 | Auth (CI/CD) | Azure OIDC | Environment-specific federated credentials; no Azure client secret |
-| Secret Management | Azure Key Vault + External Secrets Operator | Syncs DB credentials into a Kubernetes Secret |
+| Image Registry | Azure Container Registry (Basic) | Shared `ariflabsgitops.azurecr.io`; AKS pulls using managed identity |
+| Secret Management | Azure Key Vault + External Secrets Operator | Existing infrastructure for other/future workloads; unused by the static app |
 | State Backend | Azure Blob Storage | Remote Terraform state (`tfstateaksgitops`) |
+| Application | Static HTML/CSS/JavaScript + Nginx | Goals tracker; goals persist in the current browser only |
 | Container Runtime | AKS (Azure CNI + Azure network policy) | Kubernetes 1.37.1; dev 2–5, test 2–8, prod 3–10 nodes |
 
 ---
@@ -96,7 +86,7 @@ azure-aks-terraform-infra/
 │       └── terraform.yml          # Deprecated stub
 ├── docs/
 │   └── aks-gitops-architecture.drawio  # Full architecture diagram
-├── bootstrap/                     # State storage + GitHub OIDC identity setup
+├── bootstrap/                     # State storage, ACR + GitHub OIDC identity setup
 ├── dev/                           # Development environment
 │   ├── main.tf                    # AKS cluster + Key Vault
 │   ├── provider.tf                # Azure, Kubernetes, Helm providers
@@ -114,13 +104,16 @@ azure-aks-terraform-infra/
 ├── test/                          # Test environment (same structure)
 ├── prod/                          # Production environment (same structure)
 ├── manifest-files/
-│   └── 3tire-configs/             # ArgoCD watches this path
-│       ├── namespace.yaml
-│       ├── frontend-complete.yaml
-│       ├── backend-complete.yaml
-│       ├── postgres-complete.yaml
-│       ├── kustomization.yaml
-│       └── argocd-application.yaml
+│   └── 3tire-configs/
+│       ├── base/                   # Static app source and Nginx resources
+│       │   ├── index.html
+│       │   ├── Dockerfile
+│       │   ├── frontend-complete.yaml
+│       │   └── kustomization.yaml
+│       └── overlays/               # Environment-specific ArgoCD paths
+│           ├── dev/
+│           ├── test/
+│           └── prod/
 └── .gitignore                     # Excludes *.tfvars, .terraform/, tfstate
 ```
 
@@ -169,6 +162,8 @@ The default storage account name must be globally unique. If Azure reports that 
 
 The bootstrap assigns Blob Data Contributor to the signed-in operator and GitHub identity. If the first apply gets a storage authorization error, wait for role propagation and rerun it. Bootstrap intentionally keeps its state local because this configuration creates the remote backend; keep `bootstrap/terraform.tfstate` secure and backed up, and do not commit it.
 
+Bootstrap also creates the shared Basic ACR (`ariflabsgitops`) in its own resource group. This SKU can incur ongoing Azure charges. The registry admin account is disabled; local image pushes use your Azure CLI identity, and AKS pulls use scoped `AcrPull` role assignments.
+
 The `dev`, `test`, and `prod` environment states use the remote backend. If you chose a different storage account name, update it in all three environment backend files.
 
 Then go to **Settings → Secrets and variables → Actions** and replace the old values with outputs from the bootstrap configuration:
@@ -216,11 +211,10 @@ subscription_id         = "<subscription-id>"
 gitops_repo_url         = "https://github.com/afkhan2021/azure-aks-terraform-infra.git"
 argocd_namespace        = "argocd"
 app_repo_url            = "https://github.com/afkhan2021/azure-aks-terraform-infra.git"
-app_repo_path           = "manifest-files/3tire-configs"
+app_repo_path           = "manifest-files/3tire-configs/overlays/dev"
 enable_key_vault        = true
 key_vault_sku           = "standard"
 postgres_username       = "postgres"
-postgres_password       = "YourSecurePassword!"
 postgres_database       = "goalsdb"
 tags = {
   Environment = "development"
@@ -228,6 +222,8 @@ tags = {
   ManagedBy   = "Terraform"
 }
 EOF
+
+For local Terraform commands, provide `TF_VAR_POSTGRES_PASSWORD` through a local secret manager or your shell environment; do not put a password in `terraform.tfvars`.
 
 # 4. Init and deploy
 cd dev/
@@ -239,6 +235,20 @@ terraform apply -auto-approve
 > **Note:** Allowed Azure regions on this subscription (university policy):
 > `northcentralus`, `swedencentral`, `denmarkeast`, `belgiumcentral`, `germanywestcentral`
 > Do not use `eastus` — it will be rejected by policy.
+
+## Build and Push the App Image
+
+Sign in to Azure with an identity that can push to the ACR, then build and push the image from the repository root:
+
+```bash
+az acr login --name ariflabsgitops
+docker build --platform linux/amd64 \
+  -t ariflabsgitops.azurecr.io/arif-labs-goals:v1.0.0 \
+  manifest-files/3tire-configs/base
+docker push ariflabsgitops.azurecr.io/arif-labs-goals:v1.0.0
+```
+
+The Kustomize base references this immutable version tag. When publishing a new version, increment the tag in `manifest-files/3tire-configs/base/frontend-complete.yaml`, push the image, then push the manifest change so ArgoCD deploys it.
 
 ---
 
@@ -267,41 +277,32 @@ cd prod/ && terraform init -reconfigure && terraform apply -auto-approve
 ```bash
 # Get cluster credentials
 az aks get-credentials \
-  --resource-group $(cd dev && terraform output -raw resource_group_name) \
-  --name $(cd dev && terraform output -raw aks_cluster_name) \
+  --resource-group aks-gitops-rg-dev \
+  --name aks-gitops-cluster-dev \
   --admin --overwrite-existing
 
-# Get ArgoCD external IP
-kubectl get svc argocd-server -n argocd
+# Forward ArgoCD to localhost; keep this command running
+kubectl port-forward -n argocd svc/argocd-server 8080:80
 
 # Get ArgoCD admin password
 kubectl -n argocd get secret argocd-initial-admin-secret \
-  -o jsonpath="{.data.password}" | base64 -d && echo
+  -o jsonpath="{.data.password}" | base64 --decode
+echo
 
-# Login: http://<EXTERNAL-IP>  username: admin
+# Open http://localhost:8080  username: admin
 ```
 
 ---
 
-## Post-Deployment: Access the 3-Tier App
+## Post-Deployment: Access the Goals App
 
 ```bash
-# Port forward frontend
+# Port forward frontend; keep this command running
 kubectl port-forward svc/frontend -n 3tirewebapp-dev 3000:3000
-# Open: http://localhost:3000
-
-# Port forward backend (for API testing)
-kubectl port-forward svc/backend -n 3tirewebapp-dev 8080:8080
-curl http://localhost:8080/health
+# Open http://localhost:3000
 ```
 
-### Application Components
-
-| Tier | Service | Port | Image |
-|---|---|---|---|
-| Frontend | React + Express | 3000 | `itsbaivab/frontend:v2` |
-| Backend | Node.js API | 8080 | `itsbaivab/backend:latest` |
-| Database | PostgreSQL 15 | 5432 | `postgres:15` |
+The same app is deployed to test and prod in their respective `3tirewebapp-{env}` namespaces. Goals are stored in the browser only; they are not shared across browsers or devices.
 
 ---
 
@@ -316,7 +317,7 @@ Terraform creates a Key Vault and stores these secrets automatically:
 | `postgres-database` | from `var.postgres_database` |
 | `postgres-connection-string` | full connection URI |
 
-The AKS CSI secrets driver mounts these into pods at runtime. No secrets are stored in Kubernetes itself.
+The existing Terraform configuration and External Secrets Operator continue to manage these secrets, but the static Goals app does not consume them. The app's goals are stored only in browser `localStorage`.
 
 ```bash
 # Verify Key Vault was created

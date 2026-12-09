@@ -120,14 +120,6 @@ resource "azurerm_role_assignment" "aks_admin" {
   principal_id         = data.azurerm_client_config.current.object_id
 }
 
-# Role assignment for the AKS managed identity to pull images from ACR (if using ACR)
-# resource "azurerm_role_assignment" "aks_acr_pull" {
-#   count                = 0 # Enable this if you're using ACR
-#   scope                = "/subscriptions/${data.azurerm_client_config.current.subscription_id}"
-#   role_definition_name = "AcrPull"
-#   principal_id         = azurerm_kubernetes_cluster.main.kubelet_identity[0].object_id
-# }
-
 # Role assignment for cluster managed identity to manage cluster resources
 resource "azurerm_role_assignment" "aks_identity_operator" {
   scope                = azurerm_resource_group.main.id
@@ -147,6 +139,7 @@ resource "time_sleep" "wait_for_cluster" {
   depends_on = [
     azurerm_kubernetes_cluster.main,
     azurerm_role_assignment.aks_admin,
+    azurerm_role_assignment.aks_acr_pull,
     azurerm_role_assignment.aks_identity_operator,
     azurerm_role_assignment.aks_network_contributor
   ]

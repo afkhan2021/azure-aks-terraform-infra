@@ -114,6 +114,7 @@ resource "time_sleep" "wait_for_cluster" {
   depends_on = [
     azurerm_kubernetes_cluster.main,
     azurerm_role_assignment.aks_admin,
+    azurerm_role_assignment.aks_acr_pull,
     azurerm_role_assignment.aks_identity_operator,
     azurerm_role_assignment.aks_network_contributor
   ]

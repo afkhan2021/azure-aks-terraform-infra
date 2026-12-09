@@ -14,6 +14,23 @@ variable "location" {
   default     = "northcentralus"
 }
 
+variable "acr_resource_group_name" {
+  description = "Resource group for the shared application container registry"
+  type        = string
+  default     = "aks-gitops-acr-rg"
+}
+
+variable "acr_name" {
+  description = "Globally unique name for the shared application container registry"
+  type        = string
+  default     = "ariflabsgitops"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9]{5,50}$", var.acr_name))
+    error_message = "ACR names must contain 5-50 letters or numbers."
+  }
+}
+
 variable "state_resource_group_name" {
   description = "Resource group for the remote Terraform state account"
   type        = string

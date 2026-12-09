@@ -60,7 +60,10 @@ resource "helm_release" "argocd" {
     value = "512Mi"
   }
 
-  depends_on = [kubernetes_namespace.argocd]
+  depends_on = [
+    kubernetes_namespace.argocd,
+    time_sleep.wait_for_acr_pull
+  ]
 }
 
 # Create ArgoCD Application using null_resource with external script
@@ -73,6 +76,8 @@ resource "null_resource" "goal_tracker_app" {
     manifest_hash    = filemd5("${path.module}/manifests/argocd-app-manifest.yaml")
     environment      = var.environment
     argocd_namespace = var.argocd_namespace
+    app_repo_url     = var.app_repo_url
+    app_repo_path    = var.app_repo_path
   }
 
   provisioner "local-exec" {
@@ -86,12 +91,6 @@ resource "null_resource" "goal_tracker_app" {
       APP_REPO_URL     = var.app_repo_url
       APP_REPO_PATH    = var.app_repo_path
     }
-  }
-
-  # Cleanup when destroying
-  provisioner "local-exec" {
-    when    = destroy
-    command = "kubectl delete application 3tirewebapp-${self.triggers.environment} -n ${self.triggers.argocd_namespace} --ignore-not-found=true"
   }
 
   depends_on = [helm_release.argocd]

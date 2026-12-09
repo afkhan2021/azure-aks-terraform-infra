@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: 3tirewebapp-prod
+  labels:
+    app.kubernetes.io/part-of: arif-labs-goals
+    environment: prod
