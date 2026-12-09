@@ -31,7 +31,7 @@ variable "node_count" {
 variable "vm_size" {
   description = "Size of the Virtual Machine"
   type        = string
-  default     = "Standard_D8s_v3"
+  default     = "Standard_D8s_v6"
 }
 
 variable "kubernetes_version" {

@@ -215,7 +215,7 @@ location                = "northcentralus"
 resource_group_name     = "aks-gitops-rg"
 kubernetes_cluster_name = "aks-gitops-cluster"
 node_count              = 2
-vm_size                 = "Standard_D2s_v3"
+vm_size                 = "Standard_D2s_v6"
 kubernetes_version      = "1.37.1"
 subscription_id         = "7215a4b7-1045-4e00-810b-4e0ce22d899e"
 gitops_repo_url         = "https://github.com/afkhan2021/azure-aks-terraform-infra.git"
@@ -251,9 +251,9 @@ terraform apply -auto-approve
 
 | Environment | Location | VM Size | Nodes (auto-scale) | State Key |
 |---|---|---|---|---|
-| `dev` | northcentralus | Standard_D2s_v3 | 1–5 | `dev.gitops.tfstate` |
-| `test` | northcentralus | Standard_D4s_v3 | 1–5 | `test.gitops.tfstate` |
-| `prod` | northcentralus | Standard_D8s_v3 | 1–5 | `prod.gitops.tfstate` |
+| `dev` | northcentralus | Standard_D2s_v6 | 1–5 | `dev.gitops.tfstate` |
+| `test` | northcentralus | Standard_D4s_v6 | 1–5 | `test.gitops.tfstate` |
+| `prod` | northcentralus | Standard_D8s_v6 | 1–5 | `prod.gitops.tfstate` |
 
 All three environments share the same storage account (`tfstateaksgitops`) with separate state keys.
 
