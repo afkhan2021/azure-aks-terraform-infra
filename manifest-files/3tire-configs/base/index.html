@@ -56,6 +56,12 @@
         margin-bottom: 2rem;
       }
 
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+      }
+
       .brand {
         gap: 0.9rem;
       }
@@ -95,6 +101,19 @@
         background: #fff;
         color: #26344d;
         padding: 0.65rem 0.85rem;
+      }
+
+      .environment-badge {
+        border: 1px solid #cbd6f5;
+        border-radius: 999px;
+        background: #eaf0ff;
+        color: #2448b5;
+        padding: 0.45rem 0.7rem;
+        font-size: 0.78rem;
+        font-weight: 750;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        white-space: nowrap;
       }
 
       .intro {
@@ -196,6 +215,12 @@
         color: #e7ecf6;
       }
 
+      html[data-theme="dark"] .environment-badge {
+        border-color: #45536b;
+        background: #263650;
+        color: #c4d2ff;
+      }
+
       html[data-theme="dark"] body {
         background:
           radial-gradient(ellipse at 12% 0%, #243657 0, transparent 38rem),
@@ -233,6 +258,11 @@
           align-items: flex-start;
         }
 
+        .header-actions {
+          align-items: flex-end;
+          flex-direction: column;
+        }
+
         .form-row {
           align-items: stretch;
           flex-direction: column;
@@ -250,9 +280,14 @@
             <p class="eyebrow">Cloud learning, one step at a time</p>
           </div>
         </div>
-        <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">
-          Dark mode
-        </button>
+        <div class="header-actions">
+          <span class="environment-badge" id="environmentBadge" aria-label="Deployment environment">
+            Environment: loading
+          </span>
+          <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">
+            Dark mode
+          </button>
+        </div>
       </header>
 
       <main>
@@ -287,6 +322,7 @@
       <footer>Made by Arif Lab's</footer>
     </div>
 
+    <script src="/environment.js"></script>
     <script>
       const storageKey = "arif-labs-terraform-goals-v1";
       const form = document.getElementById("goalForm");
@@ -295,7 +331,15 @@
       const emptyState = document.getElementById("emptyState");
       const status = document.getElementById("status");
       const themeToggle = document.getElementById("themeToggle");
+      const environmentBadge = document.getElementById("environmentBadge");
       let goals = [];
+
+      const environment = window.APP_ENVIRONMENT;
+      if (["dev", "test", "prod", "local"].includes(environment)) {
+        environmentBadge.textContent = `Environment: ${environment}`;
+      } else {
+        environmentBadge.textContent = "Environment unavailable";
+      }
 
       try {
         const savedGoals = window.localStorage.getItem(storageKey);

@@ -51,7 +51,7 @@ flowchart LR
   Repo -->|"GitOps source: manifest-files/3tire-configs/overlays/{env} · polled by ArgoCD"| Argo
 ```
 
-The app is static HTML, CSS, and JavaScript built into an Nginx image by `manifest-files/3tire-configs/base/Dockerfile`. The image is published to the shared Basic ACR, and AKS kubelet identities receive `AcrPull` access through Terraform. Goals are stored in the browser's `localStorage`, so they are not shared across browsers or devices. Key Vault and External Secrets Operator remain provisioned for other or future workloads, but this static app does not consume database secrets. The app is exposed through a LoadBalancer on port 3000. ArgoCD also currently uses a public LoadBalancer that allows `0.0.0.0/0`; use port forwarding for administration and restrict this before production.
+The app is static HTML, CSS, and JavaScript built into an Nginx image by `manifest-files/3tire-configs/base/Dockerfile`. A runtime script reads the Kubernetes namespace and displays the `dev`, `test`, or `prod` environment badge. The image is published to the shared Basic ACR, and AKS kubelet identities receive `AcrPull` access through Terraform. Goals are stored in the browser's `localStorage`, so they are not shared across browsers or devices. Key Vault and External Secrets Operator remain provisioned for other or future workloads, but this static app does not consume database secrets. The app is exposed through a LoadBalancer on port 3000. ArgoCD also currently uses a public LoadBalancer that allows `0.0.0.0/0`; use port forwarding for administration and restrict this before production.
 
 > **GitOps path:** each environment points ArgoCD to its own Kustomize overlay under `manifest-files/3tire-configs/overlays/`. GitHub Actions does not load local `.tfvars`.
 >
@@ -243,9 +243,9 @@ Sign in to Azure with an identity that can push to the ACR, then build and push 
 ```bash
 az acr login --name ariflabsgitops
 docker build --platform linux/amd64 \
-  -t ariflabsgitops.azurecr.io/arif-labs-goals:v1.0.0 \
+  -t ariflabsgitops.azurecr.io/arif-labs-goals:v1.0.1 \
   manifest-files/3tire-configs/base
-docker push ariflabsgitops.azurecr.io/arif-labs-goals:v1.0.0
+docker push ariflabsgitops.azurecr.io/arif-labs-goals:v1.0.1
 ```
 
 The Kustomize base references this immutable version tag. When publishing a new version, increment the tag in `manifest-files/3tire-configs/base/frontend-complete.yaml`, push the image, then push the manifest change so ArgoCD deploys it.

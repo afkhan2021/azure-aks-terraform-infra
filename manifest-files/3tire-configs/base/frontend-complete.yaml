@@ -18,8 +18,13 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: frontend
-          image: ariflabsgitops.azurecr.io/arif-labs-goals:v1.0.0
+          image: ariflabsgitops.azurecr.io/arif-labs-goals:v1.0.1
           imagePullPolicy: IfNotPresent
+          env:
+            - name: APP_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
           ports:
             - name: http
               containerPort: 80
