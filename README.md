@@ -8,97 +8,76 @@ A production-ready setup for deploying a 3-tier application to Azure Kubernetes 
 
 ## Architecture
 
-> 📐 Interactive diagram: [`docs/aks-gitops-architecture.drawio`](docs/aks-gitops-architecture.drawio)
-> Open at [app.diagrams.net](https://app.diagrams.net) → File → Open from → Device
+> 📐 Editable source: [`docs/aks-gitops-architecture.drawio`](docs/aks-gitops-architecture.drawio)
 
+```mermaid
+flowchart LR
+  subgraph GitHub["GitHub"]
+    Dev["Developer"] --> Repo["Repository"]
+    Repo -->|"Path-filtered push / PR"| Actions["GitHub Actions<br/>PR: plan<br/>dev/test push: apply<br/>prod push: plan only<br/>Manual: plan/apply/destroy"]
+  end
+
+  Bootstrap["Bootstrap Terraform<br/>local state"]
+
+  subgraph Azure["Azure · North Central US"]
+    Identity["User-assigned identity<br/>terraform-aks-gitops-identity"]
+    State["Azure Blob state<br/>dev/test/prod state keys"]
+    EnvRG["Per-environment resource groups"]
+    KV["Per-environment Key Vault"]
+    subgraph Cluster["AKS workload (per environment)"]
+      AKS["Kubernetes 1.37.1<br/>Dev: D4s_v6 · 2–5 nodes<br/>Test: D4s_v6 · 2–8 nodes<br/>Prod: D8s_v6 · 3–10 nodes"]
+      Argo["ArgoCD 6.0.1<br/>Public LoadBalancer"]
+      ESO["External Secrets Operator<br/>controller in external-secrets-system"]
+      AppNS["Namespace: 3tirewebapp-{env}"]
+      K8sSecret["postgres-credentials-from-kv<br/>Kubernetes Secret"]
+      FrontSvc["Frontend Service<br/>LoadBalancer :3000"]
+      Front["Frontend Deployment · 2 replicas"]
+      BackSvc["Backend Service<br/>ClusterIP :8080"]
+      Back["Backend Deployment · 2 replicas"]
+      DB["PostgreSQL · 1 replica<br/>ClusterIP :5432 · 5Gi PVC"]
+      AKS --> Argo
+      FrontSvc --> Front
+      BackSvc --> Back
+      AppNS --> FrontSvc
+      AppNS --> BackSvc
+      AppNS --> DB
+      KV -->|"Managed identity reads secrets"| ESO
+      ESO -->|"Syncs Key Vault values"| K8sSecret
+      AppNS --> K8sSecret
+      K8sSecret --> Back
+      K8sSecret --> DB
+      Front -->|"API :8080"| BackSvc
+      Back -->|"SQL :5432"| DB
+    end
+  end
+
+  EnvRG --> AKS
+  EnvRG --> KV
+  Actions -->|"OIDC token, environment-bound"| Identity
+  Identity -->|"Contributor<br/>subscription scope"| EnvRG
+  Actions -->|"Terraform state via Entra ID"| State
+  Identity -->|"Storage Blob Data Contributor"| State
+  Actions -->|"Terraform apply"| EnvRG
+  Bootstrap --> Identity
+  Bootstrap --> State
+  Repo -->|"GitOps source: manifest-files/3tire-configs/ · polled by ArgoCD"| Argo
 ```
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│                                   GitHub                                          │
-│                                                                                   │
-│   ┌─────────────┐   push / PR    ┌──────────────────────────────────────────┐    │
-│   │  Developer  │ ─────────────► │  GitHub Actions                          │    │
-│   │   (Arif)    │                │                                          │    │
-│   │             │                │  dev.yml   ──► dev/**  paths             │    │
-│   │  manifest   │                │  test.yml  ──► test/** paths             │    │
-│   │  changes    │──────────────► │  prod.yml  ──► prod/** paths             │    │
-│   └─────────────┘   GitOps sync  │                                          │    │
-│                                  │  All call _terraform.yml (shared logic)  │    │
-│                                  │  ┌──────────────────────────────────┐    │    │
-│                                  │  │ Checkout → Init → Fmt → Validate │    │    │
-│                                  │  │ Plan → Artifact → PR Comment     │    │    │
-│                                  │  │ Apply (dev/test: auto on merge)  │    │    │
-│                                  │  │ Apply (prod:    manual only)     │    │    │
-│                                  │  │ Destroy        (manual only)     │    │    │
-│                                  │  └──────────────────────────────────┘    │    │
-│                                  │                                          │    │
-│                                  │  GitHub Environments                     │    │
-│                                  │  ┌────────┐ ┌────────┐ ┌─────────────┐  │    │
-│                                  │  │  dev   │ │  test  │ │    prod     │  │    │
-│                                  │  │ (auto) │ │ (auto) │ │ (approval) │  │    │
-│                                  │  └────────┘ └────────┘ └─────────────┘  │    │
-│                                  └─────────────────────┬────────────────────┘    │
-│                                                        │                         │
-│   ┌────────────────────────────────────────────────────┤                         │
-│   │  OIDC Federated Credentials (no stored secrets)    │                         │
-│   │  github-env-dev   → environment:dev                │                         │
-│   │  github-env-test  → environment:test               │                         │
-│   │  github-env-prod  → environment:prod               │                         │
-│   └────────────────────────────────────────────────────┘                         │
-└───────────────────────────────────────────┬──────────────────────────────────────┘
-                                            │ OIDC token
-                                            ▼
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│                                   Azure                                           │
-│                                                                                   │
-│   ┌───────────────────────────────────────────────────────────────────────────┐  │
-│   │  terraform-identity-rg                                                    │  │
-│   │  Managed Identity: terraform-aks-gitops-identity                          │  │
-│   │  ├── Contributor (subscription)                                           │  │
-│   │  └── Storage Blob Data Contributor (tfstateaksgitops)                     │  │
-│   └───────────────────────────────┬───────────────────────────────────────────┘  │
-│                                   │ terraform apply                               │
-│          ┌────────────────────────┼──────────────────────────┐                   │
-│          ▼                        ▼                          ▼                   │
-│  ┌───────────────────┐  ┌──────────────────┐   ┌────────────────────────────┐   │
-│  │    tfstate-rg     │  │  per-env RG       │   │  per-env RG                │   │
-│  │                   │  │  aks-gitops-rg-   │   │  aks-gitops-rg-            │   │
-│  │  tfstateaksgitops │  │  dev / test / prod│   │  dev / test / prod         │   │
-│  │  ├─ dev.tfstate   │  └────────┬──────────┘   │                            │   │
-│  │  ├─ test.tfstate  │           │ provisions    │  Key Vault (kv-<env>-*)   │   │
-│  │  └─ prod.tfstate  │           ▼               │  ├─ postgres-username     │   │
-│  └───────────────────┘  ┌──────────────────────┐ │  ├─ postgres-password     │   │
-│    state read/write ──► │  AKS Cluster         │ │  ├─ postgres-database     │   │
-│                         │  northcentralus       │ │  └─ postgres-conn-string  │   │
-│                         │                      │ └──────────────┬────────────┘   │
-│                         │  dev:  D2s_v3 1-5n   │                │ CSI driver     │
-│                         │  test: D4s_v3 2-8n   │                │ secret mount   │
-│                         │  prod: D8s_v3 3-10n  │                ▼                │
-│                         │                      │ ┌─────────────────────────────┐ │
-│                         │  ┌────────────────┐  │ │  namespace: 3tirewebapp-dev │ │
-│                         │  │ ns: argocd     │  │ │                             │ │
-│                         │  │ ArgoCD v6.0.1  │  │ │  Frontend  :3000  (x2)      │ │
-│                         │  │ LoadBalancer   │  │ │      ▼                      │ │
-│                         │  └───────┬────────┘  │ │  Backend   :8080  (x2)      │ │
-│                         └──────────│───────────┘ │      ▼                      │ │
-│                                    │             │  Postgres  :5432  (x1)      │ │
-└────────────────────────────────────│─────────────└──────────────────────────────┘─┘
-                                     │ git watch (automated sync)
-                                     │ prune: true, selfHeal: true
-                                     ▼
-                     manifest-files/3tire-configs/ (in this repo)
-```
+
+Azure authentication uses OIDC rather than a stored Azure client secret; the PostgreSQL password is still supplied to Actions as a GitHub secret. The AKS Key Vault CSI add-on is enabled, but the application’s current secret-sync path is External Secrets Operator (ESO). The frontend and ArgoCD are exposed through LoadBalancer services; the current ArgoCD configuration allows traffic from `0.0.0.0/0`.
+
+> **GitOps path:** dev now points to `manifest-files/3tire-configs/`, the directory containing the manifests. Test and prod still default to `3tire-configs`; correct those defaults before applying those environments. GitHub Actions does not load local `.tfvars`.
 
 ### Component Summary
 
 | Component | Technology | Purpose |
 |---|---|---|
-| Infrastructure as Code | Terraform 1.9 | Provisions AKS, Key Vault, networking |
+| Infrastructure as Code | Terraform (CI uses 1.9.0) | Provisions AKS, Key Vault, networking |
 | GitOps Engine | ArgoCD 6.0.1 | Syncs app manifests from Git to cluster |
-| CI/CD Pipeline | GitHub Actions | Runs plan on PR, apply on merge to main |
-| Auth (CI/CD) | Azure OIDC | Passwordless GitHub → Azure authentication |
-| Secret Management | Azure Key Vault + CSI Driver | Injects DB credentials into pods |
+| CI/CD Pipeline | GitHub Actions | Path-filtered plan/apply workflows; prod push is plan-only |
+| Auth (CI/CD) | Azure OIDC | Environment-specific federated credentials; no Azure client secret |
+| Secret Management | Azure Key Vault + External Secrets Operator | Syncs DB credentials into a Kubernetes Secret |
 | State Backend | Azure Blob Storage | Remote Terraform state (`tfstateaksgitops`) |
-| Container Runtime | AKS (Azure CNI) | Kubernetes 1.37.1, auto-scaling 1–5 nodes |
+| Container Runtime | AKS (Azure CNI + Azure network policy) | Kubernetes 1.37.1; dev 2–5, test 2–8, prod 3–10 nodes |
 
 ---
 
@@ -123,7 +102,7 @@ azure-aks-terraform-infra/
 │   ├── variables.tf               # All input variables
 │   ├── outputs.tf                 # Cluster name, Key Vault URI, etc.
 │   ├── kubernetes-resources.tf    # ArgoCD namespace + Helm install
-│   ├── external-secrets.tf        # Key Vault CSI integration
+│   ├── external-secrets.tf        # Key Vault External Secrets Operator integration
 │   ├── terraform.tfvars           # Dev-specific values (gitignored)
 │   ├── manifests/
 │   │   └── argocd-app-manifest.yaml
@@ -163,13 +142,13 @@ kubectl version --client
 
 ## CI/CD Pipeline Setup (GitHub Actions + OIDC)
 
-This repo uses OIDC — no client secrets stored in GitHub. The pipeline authenticates to Azure using a Managed Identity with federated credentials.
+This repo uses OIDC for Azure authentication, so no Azure client secret is stored in GitHub. The PostgreSQL password is still supplied to the workflow as the `TF_VAR_POSTGRES_PASSWORD` GitHub secret.
 
 ### Bootstrap Azure state and GitHub OIDC
 
 The configuration in `bootstrap/` creates the remote state storage account and container, a user-assigned managed identity, its subscription and state roles, and federated credentials for the `dev`, `test`, and `prod` GitHub Environments. Its OIDC subjects use GitHub's immutable owner and repository IDs; the defaults match this repository. When bootstrapping a fork or another repository, set `github_repository`, `github_owner_id`, and `github_repository_id` to match its claims. It does **not** create an AKS cluster. Bootstrap itself uses local Terraform state because it creates the remote backend; keep that local state file secure and backed up.
 
-Use a subscription that has sufficient AKS quota before continuing. The previous Azure for Students subscription had no Dsv6-family quota; Azure for Students subscriptions aren't eligible for quota increases. Dev requires at least two `Standard_D4s_v6` system nodes (8 vCPUs), with additional quota needed for autoscaling.
+Check both the VM-family quota and total regional quota before deploying; quota availability depends on the subscription and region. Dev uses at least two `Standard_D4s_v6` system nodes (8 vCPUs), can scale to five nodes (20 vCPUs), and may need up to 24 vCPUs to allow one surge node during upgrades.
 
 The operator needs permission to create subscription role assignments. The GitHub identity receives `Contributor` at subscription scope so it can create environment resource groups; review this broad scope before using the setup for production.
 
@@ -234,8 +213,8 @@ kubernetes_version      = "1.37.1"
 subscription_id         = "<subscription-id>"
 gitops_repo_url         = "https://github.com/afkhan2021/azure-aks-terraform-infra.git"
 argocd_namespace        = "argocd"
-app_repo_url            = "https://github.com/itsBaivab/gitops-configs.git"
-app_repo_path           = "3tire-configs"
+app_repo_url            = "https://github.com/afkhan2021/azure-aks-terraform-infra.git"
+app_repo_path           = "manifest-files/3tire-configs"
 enable_key_vault        = true
 key_vault_sku           = "standard"
 postgres_username       = "postgres"
