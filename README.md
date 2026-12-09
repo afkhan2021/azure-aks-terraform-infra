@@ -167,7 +167,7 @@ This repo uses OIDC — no client secrets stored in GitHub. The pipeline authent
 
 ### Bootstrap Azure state and GitHub OIDC
 
-The configuration in `bootstrap/` creates the remote state storage account and container, a user-assigned managed identity, its subscription and state roles, and federated credentials for the `dev`, `test`, and `prod` GitHub Environments. It does **not** create an AKS cluster. Bootstrap itself uses local Terraform state because it creates the remote backend; keep that local state file secure and backed up.
+The configuration in `bootstrap/` creates the remote state storage account and container, a user-assigned managed identity, its subscription and state roles, and federated credentials for the `dev`, `test`, and `prod` GitHub Environments. Its OIDC subjects use GitHub's immutable owner and repository IDs; the defaults match this repository. When bootstrapping a fork or another repository, set `github_repository`, `github_owner_id`, and `github_repository_id` to match its claims. It does **not** create an AKS cluster. Bootstrap itself uses local Terraform state because it creates the remote backend; keep that local state file secure and backed up.
 
 Use a subscription that has sufficient AKS quota before continuing. The previous Azure for Students subscription had no Dsv6-family quota; Azure for Students subscriptions aren't eligible for quota increases. Dev requires at least two `Standard_D4s_v6` system nodes (8 vCPUs), with additional quota needed for autoscaling.
 

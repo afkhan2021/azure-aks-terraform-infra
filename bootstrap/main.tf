@@ -24,6 +24,9 @@ locals {
     Project   = "AKS-GitOps"
     ManagedBy = "Terraform"
   }
+
+  github_owner     = split("/", var.github_repository)[0]
+  github_repo_name = split("/", var.github_repository)[1]
 }
 
 resource "azurerm_resource_group" "state" {
@@ -101,5 +104,5 @@ resource "azurerm_federated_identity_credential" "github_environment" {
   parent_id           = azurerm_user_assigned_identity.github.id
   audience            = ["api://AzureADTokenExchange"]
   issuer              = "https://token.actions.githubusercontent.com"
-  subject             = "repo:${var.github_repository}:environment:${each.key}"
+  subject             = "repo:${local.github_owner}@${var.github_owner_id}/${local.github_repo_name}@${var.github_repository_id}:environment:${each.key}"
 }
