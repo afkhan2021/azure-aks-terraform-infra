@@ -4,6 +4,18 @@
 
 A GitOps setup for deploying a locally maintained static Goals app to Azure Kubernetes Service (AKS) — Terraform provisions the infrastructure, ArgoCD manages continuous deployment, and GitHub Actions automates the pipeline via OIDC authentication.
 
+## Live Application URLs
+
+The Goals app is currently deployed in all three environments:
+
+| Environment | Public URL |
+|---|---|
+| Dev | [http://64.236.190.180:3000](http://64.236.190.180:3000) |
+| Test | [http://20.98.52.207:3000](http://20.98.52.207:3000) |
+| Prod | [http://172.183.144.228:3000](http://172.183.144.228:3000) |
+
+These are Azure LoadBalancer IPs and can change if a Service or cluster is recreated. The app currently uses HTTP without a custom domain or TLS. Goals are stored in browser `localStorage`, not centrally.
+
 ---
 
 ## Architecture
@@ -51,7 +63,7 @@ flowchart LR
   Repo -->|"GitOps source: manifest-files/3tire-configs/overlays/{env} · polled by ArgoCD"| Argo
 ```
 
-The app is static HTML, CSS, and JavaScript built into an Nginx image by `manifest-files/3tire-configs/base/Dockerfile`. A runtime script reads the Kubernetes namespace and displays the `dev`, `test`, or `prod` environment badge. The image is published to the shared Basic ACR, and AKS kubelet identities receive `AcrPull` access through Terraform. Goals are stored in the browser's `localStorage`, so they are not shared across browsers or devices. Key Vault and External Secrets Operator remain provisioned for other or future workloads, but this static app does not consume database secrets. The app is exposed through a LoadBalancer on port 3000. Dev and test ArgoCD currently use a public LoadBalancer; production keeps ArgoCD internal (`ClusterIP`) and accesses it through a local port-forward.
+The app is static HTML, CSS, and JavaScript built into an Nginx image by `manifest-files/3tire-configs/base/Dockerfile`. A runtime script reads the Kubernetes namespace and displays the `dev`, `test`, or `prod` environment badge. The image is published to the shared Basic ACR, and AKS kubelet identities receive `AcrPull` access through Terraform. Goals are stored in the browser's `localStorage`, so they are not shared across browsers or devices. Key Vault and External Secrets Operator remain provisioned for other or future workloads, but this static app does not consume database secrets. The app is exposed through a LoadBalancer on port 3000. Dev and test ArgoCD use a public LoadBalancer with insecure HTTP and a `0.0.0.0/0` source range; production ArgoCD is internal (`ClusterIP`) with TLS and should be accessed using a local port-forward.
 
 ### Deployment Flow
 
@@ -95,7 +107,7 @@ For production, first run the prod workflow with `action: plan` and review its p
 
 > **GitOps path:** each environment points ArgoCD to its own Kustomize overlay under `manifest-files/3tire-configs/overlays/`. GitHub Actions does not load local `.tfvars`.
 >
-> **Environment RBAC:** The GitHub deployment identity needs **User Access Administrator** scoped to each environment resource group so Terraform can create the AKS role assignments. Pre-create the group, grant the scoped role, and import the group into that environment's Terraform state before its first apply; avoid subscription-wide RBAC administration.
+> **Environment RBAC:** The GitHub deployment identity needs **User Access Administrator** scoped to each environment resource group so Terraform can create AKS role assignments. Bootstrap grants this role only on the ACR resource group; grant it separately on each environment resource group before applying that environment. For a fresh setup, pre-create the environment resource group and import it into that environment's Terraform state. Do not grant this role at subscription scope; see the RBAC 403 troubleshooting steps below.
 
 ### Component Summary
 
@@ -148,6 +160,7 @@ azure-aks-terraform-infra/
 │       ├── base/                   # Static app source and Nginx resources
 │       │   ├── index.html
 │       │   ├── Dockerfile
+│       │   ├── 40-environment.sh  # Generates the runtime environment badge config
 │       │   ├── frontend-complete.yaml
 │       │   └── kustomization.yaml
 │       └── overlays/               # Environment-specific ArgoCD paths
@@ -236,7 +249,7 @@ Production infrastructure is deliberately not applied by a push. To provision or
 4. Run the workflow again with `apply` and approve the production Environment gate.
 5. After Terraform creates AKS and ArgoCD, ArgoCD syncs `manifest-files/3tire-configs/overlays/prod`; verify the application is healthy before sharing its LoadBalancer address. Access production ArgoCD through `kubectl port-forward -n argocd svc/argocd-server 8080:443` and `https://localhost:8080`.
 
-The app manifest already has a `prod` overlay, but the production app is not live until the production Terraform apply completes. Production ArgoCD uses the chart's TLS defaults and an internal `ClusterIP` service; it is not exposed through a public load balancer.
+Production has now been applied and the Goals app is live at the prod URL above. Production ArgoCD uses the chart's TLS defaults and an internal `ClusterIP` service; it is not exposed through a public load balancer.
 
 ---
 
@@ -275,10 +288,13 @@ tags = {
   ManagedBy   = "Terraform"
 }
 EOF
+```
 
 For local Terraform commands, provide `TF_VAR_POSTGRES_PASSWORD` through a local secret manager or your shell environment; do not put a password in `terraform.tfvars`.
 
-# 4. Init and deploy
+Initialize and deploy the dev environment:
+
+```bash
 cd dev/
 terraform init -reconfigure
 terraform plan
@@ -319,8 +335,9 @@ All three environments share the same storage account (`tfstateaksgitops`) with 
 # Deploy test
 cd test/ && terraform init -reconfigure && terraform apply -auto-approve
 
-# Deploy prod
-cd prod/ && terraform init -reconfigure && terraform apply -auto-approve
+# Deploy prod through the protected GitHub Actions workflow instead:
+# Actions → Prod — Terraform AKS → Run workflow → select "apply"
+# See "Deploying Production" above; do not bypass the production approval gate.
 ```
 
 ---
@@ -328,34 +345,49 @@ cd prod/ && terraform init -reconfigure && terraform apply -auto-approve
 ## Post-Deployment: Access ArgoCD
 
 ```bash
-# Get cluster credentials
-az aks get-credentials \
-  --resource-group aks-gitops-rg-dev \
-  --name aks-gitops-cluster-dev \
-  --admin --overwrite-existing
+# Select the target environment: dev, test, or prod
+ENV=prod
 
-# Forward ArgoCD to localhost; keep this command running
-kubectl port-forward -n argocd svc/argocd-server 8080:80
+# Get cluster credentials for that environment
+az aks get-credentials \
+  --resource-group "aks-gitops-rg-${ENV}" \
+  --name "aks-gitops-cluster-${ENV}" \
+  --admin --overwrite-existing
 
 # Get ArgoCD admin password
 kubectl -n argocd get secret argocd-initial-admin-secret \
   -o jsonpath="{.data.password}" | base64 --decode
 echo
-
-# Open http://localhost:8080  username: admin
 ```
+
+In a separate terminal, port-forward the ArgoCD server. Keep the port-forward command running:
+
+```bash
+# Dev/test ArgoCD (HTTP)
+kubectl port-forward -n argocd svc/argocd-server 8080:80
+# Open http://localhost:8080
+
+# Production ArgoCD (TLS; internal ClusterIP)
+kubectl port-forward -n argocd svc/argocd-server 8080:443
+# Open https://localhost:8080
+```
+
+Sign in as `admin` with the password retrieved above. Dev/test ArgoCD currently have public LoadBalancers; production ArgoCD is not publicly exposed.
 
 ---
 
 ## Post-Deployment: Access the Goals App
 
+The application is publicly available at the three URLs listed near the top of this README. To access it through a local Kubernetes port-forward instead:
+
 ```bash
-# Port forward frontend; keep this command running
-kubectl port-forward svc/frontend -n 3tirewebapp-dev 3000:3000
+# Choose the target environment: dev, test, or prod
+ENV=prod
+kubectl port-forward svc/frontend -n "3tirewebapp-${ENV}" 3000:3000
 # Open http://localhost:3000
 ```
 
-The same app is configured for test and prod in their respective `3tirewebapp-{env}` namespaces. Production is created only after the manual production Terraform apply described above. Goals are stored in the browser only; they are not shared across browsers or devices.
+The same app is deployed in all three `3tirewebapp-{env}` namespaces. Goals are stored in the browser only; they are not shared across browsers or devices.
 
 ---
 
@@ -412,6 +444,25 @@ az role assignment list \
   --query "[].{Role:roleDefinitionName, Scope:scope}" -o table
 ```
 
+### Terraform apply — `Microsoft.Authorization/roleAssignments/write` 403
+
+The GitHub deployment identity has `Contributor`, which does not allow it to create role assignments. An Azure Owner or authorized access administrator must grant it `User Access Administrator` at the affected environment resource group. Keep this grant scoped to the resource group, not the subscription:
+
+```bash
+# Choose dev, test, or prod
+ENV=prod
+GITHUB_PRINCIPAL_ID="$(terraform -chdir=bootstrap output -raw github_principal_id)"
+SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+
+az role assignment create \
+  --assignee-object-id "$GITHUB_PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role "User Access Administrator" \
+  --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/aks-gitops-rg-${ENV}"
+```
+
+Wait a few minutes for role propagation, then rerun the environment's apply workflow. If an apply failed partway through, do not destroy the environment; Terraform's remote state tracks resources already created and the next apply should continue from that state.
+
 ### ArgoCD app stuck `OutOfSync`
 
 ```bash
@@ -452,5 +503,7 @@ kubectl config delete-context <cluster-context>
 
 - `terraform.tfvars` is gitignored — never commit it. It contains the subscription ID and database password.
 - The pipeline uses OIDC — no long-lived credentials are stored in GitHub.
-- Key Vault has `purge_protection_enabled = false` for this dev setup. Set it to `true` for production.
-- The managed identity has Contributor at subscription scope. For production, scope it to the resource group only.
+- Dev and test Key Vaults have purge protection disabled; production enables it.
+- The GitHub deployment identity currently has `Contributor` at subscription scope so it can create environment resource groups. This is broad; pre-create resource groups and scope Contributor more narrowly if adopting the setup for a stricter production environment.
+- Dev and test ArgoCD use public LoadBalancers with insecure HTTP and a `0.0.0.0/0` source range. Production ArgoCD is internal and uses TLS; do not expose production ArgoCD publicly.
+- The Goals app itself is public over HTTP on port 3000; use an HTTPS ingress or gateway and a custom domain before treating it as a production service for sensitive data.
