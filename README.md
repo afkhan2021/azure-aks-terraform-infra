@@ -484,16 +484,51 @@ az keyvault show --name <kv-name> --query "properties.accessPolicies[].objectId"
 
 ## Clean Up
 
+Destroy each environment through its protected GitHub Actions workflow so Terraform removes its resources and updates the matching remote state:
+
+1. Open **Actions** and select **Dev — Terraform AKS**, **Test — Terraform AKS**, or **Prod — Terraform AKS**.
+2. Select **Run workflow**, branch `main`, and action `destroy`.
+3. Run one environment at a time and wait for it to complete. Approve the `prod` GitHub Environment deployment when prompted.
+4. Repeat for the other environments.
+
+This removes the environment AKS clusters, Key Vaults, Argo CD, app services, and environment resource groups. The app URLs stop responding. It intentionally keeps the shared `bootstrap/` resources: the remote state storage, GitHub OIDC identity, ACR, and images. Those shared resources can continue to incur Azure charges. Do not destroy `bootstrap/` if you want to rebuild using the existing backend and registry.
+
+### Rebuild After Destroy
+
+The shared bootstrap, backend, GitHub secrets, and container image remain. For each environment, recreate its resource group and the scoped role needed by the GitHub identity before running the apply workflow. Destroying the resource group also removes its environment-scoped `User Access Administrator` assignment.
+
 ```bash
-# Destroy dev environment
-cd dev/ && terraform destroy -auto-approve
+# Choose dev, test, or prod
+ENV=dev
+SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+GITHUB_PRINCIPAL_ID="$(terraform -chdir=bootstrap output -raw github_principal_id)"
+RESOURCE_GROUP="aks-gitops-rg-${ENV}"
 
-# Or destroy all environments
-for env in dev test prod; do
-  cd $env && terraform destroy -auto-approve && cd ..
-done
+# Re-create the empty environment resource group.
+az group create --name "$RESOURCE_GROUP" --location northcentralus
 
-# Remove kubectl context
+# Let the GitHub deployment identity create the AKS role assignments.
+az role assignment create \
+  --assignee-object-id "$GITHUB_PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role "User Access Administrator" \
+  --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RESOURCE_GROUP"
+
+# Reconnect to the existing remote state, then import the pre-created group.
+terraform -chdir="$ENV" init -reconfigure
+terraform -chdir="$ENV" import \
+  -var="subscription_id=$SUBSCRIPTION_ID" \
+  azurerm_resource_group.main \
+  "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RESOURCE_GROUP"
+```
+
+For local Terraform commands, make `TF_VAR_POSTGRES_PASSWORD` available through a secret manager or shell environment before importing/applying; do not put it in `terraform.tfvars`. Then open the matching GitHub Actions workflow, choose **Run workflow → `main` → `apply`**, and approve the `prod` Environment if rebuilding production. The workflow reapplies AKS, Key Vault, Argo CD, and the ACR pull permission; Argo CD then syncs the existing environment overlay and deploys the image already stored in ACR. No bootstrap rerun or image rebuild is needed unless the shared backend/registry or app image has changed.
+
+Production Key Vault has purge protection and may remain soft-deleted after teardown. Terraform uses a random suffix for Key Vault names, so a rebuild creates a new vault rather than trying to reuse the soft-deleted name.
+
+```bash
+# Remove stale kubectl contexts after the clusters are destroyed (optional).
+kubectl config get-contexts
 kubectl config delete-context <cluster-context>
 ```
 
