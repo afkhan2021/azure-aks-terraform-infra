@@ -4,17 +4,9 @@
 
 A GitOps setup for deploying a locally maintained static Goals app to Azure Kubernetes Service (AKS) — Terraform provisions the infrastructure, ArgoCD manages continuous deployment, and GitHub Actions automates the pipeline via OIDC authentication.
 
-## Live Application URLs
+> **Current deployment status:** The dev, test, and prod environment stacks have been destroyed. No app URLs are currently live. The shared bootstrap, Terraform state storage, GitHub OIDC identity, ACR, and image are retained. Follow [Rebuild After Destroy](#rebuild-after-destroy) to deploy again.
 
-The Goals app is currently deployed in all three environments:
-
-| Environment | Public URL |
-|---|---|
-| Dev | [http://64.236.190.180:3000](http://64.236.190.180:3000) |
-| Test | [http://20.98.52.207:3000](http://20.98.52.207:3000) |
-| Prod | [http://172.183.144.228:3000](http://172.183.144.228:3000) |
-
-These are Azure LoadBalancer IPs and can change if a Service or cluster is recreated. The app currently uses HTTP without a custom domain or TLS. Goals are stored in browser `localStorage`, not centrally.
+After rebuilding an environment, get its current public app address with `kubectl get svc frontend -n 3tirewebapp-<env>` and open `http://<EXTERNAL-IP>:3000`. LoadBalancer IPs can change when a Service or cluster is recreated. The app uses HTTP without a custom domain or TLS, and goals are stored in browser `localStorage`, not centrally.
 
 ---
 
@@ -249,7 +241,7 @@ Production infrastructure is deliberately not applied by a push. To provision or
 4. Run the workflow again with `apply` and approve the production Environment gate.
 5. After Terraform creates AKS and ArgoCD, ArgoCD syncs `manifest-files/3tire-configs/overlays/prod`; verify the application is healthy before sharing its LoadBalancer address. Access production ArgoCD through `kubectl port-forward -n argocd svc/argocd-server 8080:443` and `https://localhost:8080`.
 
-Production has now been applied and the Goals app is live at the prod URL above. Production ArgoCD uses the chart's TLS defaults and an internal `ClusterIP` service; it is not exposed through a public load balancer.
+When deployed, production ArgoCD uses the chart's TLS defaults and an internal `ClusterIP` service; it is not exposed through a public load balancer.
 
 ---
 
